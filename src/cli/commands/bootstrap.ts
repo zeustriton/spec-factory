@@ -48,7 +48,7 @@ export function runBootstrap(options: BootstrapOptions = {}): number {
       if (!bin) continue;
 
       if (!asJson) {
-        process.stdout.write(`Installing ${spec.displayName}: ${spec.installCommand}\n`);
+        process.stdout.write(`Installing ${spec.displayName}: ${getInstallHintForPlatform(spec)}\n`);
       }
       const res = spawnCrossPlatform(bin, args, { stdio: asJson ? "pipe" : "inherit", timeout: 180_000 });
       if (!res.error && res.status === 0) {

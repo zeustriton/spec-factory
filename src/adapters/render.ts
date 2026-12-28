@@ -145,11 +145,11 @@ export function renderSecurityHookFiles(): PlannedFile[] {
   const preCommitConfig = [
     "repos:",
     "  - repo: https://github.com/gitleaks/gitleaks",
-    "    rev: v8.24.0",
+    "    rev: v8.30.1",
     "    hooks:",
     "      - id: gitleaks",
     "  - repo: https://github.com/semgrep/pre-commit",
-    "    rev: v1.116.0",
+    "    rev: v1.190.0",
     "    hooks:",
     "      - id: semgrep",
     "        args: ['--config=p/owasp-top-ten', '--error']",

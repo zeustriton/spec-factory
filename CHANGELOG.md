@@ -2,6 +2,22 @@
 
 All notable changes to `spec-factory` are documented here.
 
+## [0.7.0] - 2026-12-28
+### Added
+- **Transactional conflict preflight (`src/fs/writer.ts`, `src/cli/commands/init.ts`):** detects every file conflict before writing any file or creating `specs/` / `changes/` directories when `!force`.
+- **Friendly `new-change` hint (`src/cli/commands/new-change.ts`):** prints a 1-line reminder pointing to `.spec-factory/templates/qa-report.md` and `security-checklist.md`.
+- **CI secret scanning & draft skipping (`.github/workflows/ci.yml`):** added a dedicated SHA-pinned `gitleaks/gitleaks-action@v3.0.0` job (`fetch-depth: 0`, `permissions: contents: read`) and skipped `status: draft` changes in the `check-gate` loop.
+
+### Fixed
+- **Updated `pre-commit` revs (`src/adapters/render.ts`):** bumped pinned tags to `gitleaks v8.30.1` and `semgrep/pre-commit v1.190.0`.
+- **Offline `osv-scanner` diagnostics (`src/cli/commands/check-gate.ts`):** surfaces a sanitized, truncated single-line `stderr` excerpt (max 200 chars) on unparseable non-0/128 failures.
+- **Windows `platform.ts` hardening (`v0.6.2` QA follow-ups):**
+  - `resolveNpmCliPath` requires `npm-cli.js` basename (prevents `pnpm.cjs` confusion via `env.npm_execpath`).
+  - `quoteCmdArg` quotes empty string args (`""`) and escapes trailing backslashes before closing quotes.
+  - `resolveNodeShimScript` confines symlinks/junctions via `realpathSync` and handles drive-root prefixes safely.
+  - `resolveExecutableOnPath` tries `PATHEXT` candidates for dotted extensionless command names (e.g., `my.tool`).
+- **`bootstrap --apply` log consistency (`src/cli/commands/bootstrap.ts`):** prints `getInstallHintForPlatform(spec)`.
+
 ## [0.6.2] - 2026-12-28
 ### Added
 - **Cross-platform process helper (`src/core/platform.ts`):** safe Windows `.cmd`/`.bat` and `npm` execution with `shell: false` (invokes `process.execPath` directly for `npm-cli.js` and npm-generated JS shims; rejects unsafe `cmd.exe` metacharacters before any `ComSpec` fallback).

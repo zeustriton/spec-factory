@@ -85,6 +85,12 @@ export function runNewChange(options: NewChangeOptions): number {
       const suffix = r.reason ? ` — ${r.reason}` : "";
       process.stdout.write(`  [${r.action}] ${r.relativePath}${suffix}\n`);
     }
+    if (!dryRun && !summary.hasConflicts) {
+      process.stdout.write(
+        "Next: before check-gate, copy .spec-factory/templates/qa-report.md and .spec-factory/templates/security-checklist.md into changes/" +
+          `${slug}/ (fresh QA session required).\n`,
+      );
+    }
   }
 
   return summary.hasConflicts ? 2 : 0;

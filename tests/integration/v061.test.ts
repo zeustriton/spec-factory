@@ -79,9 +79,9 @@ describe("v0.6.1 adversarial hardening", () => {
     expect(updated).toContain("price is $& and $$100");
   });
 
-  it("tracks package.json as 0.6.x and fixes README Node badge", () => {
+  it("tracks package.json as valid semver and fixes README Node badge", () => {
     const pkg = JSON.parse(readFileSync(path.resolve("package.json"), "utf8")) as { version: string };
-    expect(pkg.version).toMatch(/^0\.6\.\d+$/);
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
     const readme = readFileSync(path.resolve("README.md"), "utf8");
     expect(readme).not.toContain('alt="Node >=20"');
     expect(readme).toContain('alt="Node 20 plus"');

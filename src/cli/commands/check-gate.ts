@@ -139,6 +139,23 @@ interface OsvScanOutput {
   }>;
 }
 
+function sanitizeStderrExcerpt(raw: string, maxLen = 200): string {
+  const cleaned = raw
+    .slice(0, maxLen * 4)
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}...` : cleaned;
+}
+
+export function formatOsvParseFailureDetail(stderr: string): string {
+  const excerpt = sanitizeStderrExcerpt(stderr);
+  return excerpt
+    ? `Unable to parse JSON output from 'osv-scanner scan source --format=json' (stderr: ${excerpt})`
+    : "Unable to parse JSON output from 'osv-scanner scan source --format=json'";
+}
+
 function runOsvScannerCheck(projectRoot: string): GateCheckResult {
   const proc = spawnCrossPlatform(
     "osv-scanner",
@@ -181,7 +198,7 @@ function runOsvScannerCheck(projectRoot: string): GateCheckResult {
     return {
       name: "osv-scanner",
       passed: false,
-      detail: "Unable to parse JSON output from 'osv-scanner scan source --format=json'",
+      detail: formatOsvParseFailureDetail(proc.stderr || ""),
     };
   }
 }

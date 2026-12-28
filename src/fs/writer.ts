@@ -29,6 +29,15 @@ export interface WriteSummary {
   hasConflicts: boolean;
 }
 
+interface PreflightEntry {
+  fullPath: string;
+  relativePath: string;
+  action: FileAction;
+  contentToWrite?: string;
+  hash: string;
+  reason?: string;
+}
+
 function isSafeRelativePath(targetDir: string, relativePath: string): boolean {
   if (path.isAbsolute(relativePath)) return false;
   const resolvedRoot = path.resolve(targetDir);
@@ -44,10 +53,10 @@ export function applyPlannedFiles(
   const dryRun = options.dryRun ?? false;
   const force = options.force ?? false;
   const prevHashes = options.previousManifest?.hashes ?? {};
-  const results: WriteOperationResult[] = [];
-  const newHashes: Record<string, string> = {};
+  const entries: PreflightEntry[] = [];
   let hasConflicts = false;
 
+  // Pass 1: transactional preflight — detect every conflict before mutating disk
   for (const file of files) {
     if (!isSafeRelativePath(targetDir, file.relativePath)) {
       throw new Error(`Refusing to write outside target directory: ${file.relativePath}`);
@@ -61,43 +70,57 @@ export function applyPlannedFiles(
       const nextContent = upsertManagedBlock(existingRaw, file.content);
       const managedOnly = extractManagedBlock(nextContent) ?? nextContent;
       const nextHash = sha256(managedOnly);
-      newHashes[file.relativePath] = nextHash;
 
       if (!exists) {
-        if (!dryRun) {
-          mkdirSync(path.dirname(fullPath), { recursive: true });
-          writeFileSync(fullPath, nextContent, "utf8");
-        }
-        results.push({ relativePath: file.relativePath, action: "create" });
+        entries.push({
+          fullPath,
+          relativePath: file.relativePath,
+          action: "create",
+          contentToWrite: nextContent,
+          hash: nextHash,
+        });
       } else if (
         existingRaw !== null &&
         existingRaw.replace(/\r\n/g, "\n") === nextContent.replace(/\r\n/g, "\n")
       ) {
-        results.push({ relativePath: file.relativePath, action: "unchanged" });
+        entries.push({
+          fullPath,
+          relativePath: file.relativePath,
+          action: "unchanged",
+          hash: nextHash,
+        });
       } else {
-        if (!dryRun) {
-          writeFileSync(fullPath, nextContent, "utf8");
-        }
-        results.push({ relativePath: file.relativePath, action: "update" });
+        entries.push({
+          fullPath,
+          relativePath: file.relativePath,
+          action: "update",
+          contentToWrite: nextContent,
+          hash: nextHash,
+        });
       }
       continue;
     }
 
     const desiredHash = sha256(file.content);
     if (!exists) {
-      if (!dryRun) {
-        mkdirSync(path.dirname(fullPath), { recursive: true });
-        writeFileSync(fullPath, file.content, "utf8");
-      }
-      newHashes[file.relativePath] = desiredHash;
-      results.push({ relativePath: file.relativePath, action: "create" });
+      entries.push({
+        fullPath,
+        relativePath: file.relativePath,
+        action: "create",
+        contentToWrite: file.content,
+        hash: desiredHash,
+      });
       continue;
     }
 
     const currentHash = sha256(existingRaw ?? "");
     if (currentHash === desiredHash) {
-      newHashes[file.relativePath] = desiredHash;
-      results.push({ relativePath: file.relativePath, action: "unchanged" });
+      entries.push({
+        fullPath,
+        relativePath: file.relativePath,
+        action: "unchanged",
+        hash: desiredHash,
+      });
       continue;
     }
 
@@ -106,10 +129,11 @@ export function applyPlannedFiles(
 
     if (userModified && !force) {
       hasConflicts = true;
-      newHashes[file.relativePath] = recordedHash ?? currentHash;
-      results.push({
+      entries.push({
+        fullPath,
         relativePath: file.relativePath,
         action: "conflict",
+        hash: recordedHash ?? currentHash,
         reason: recordedHash
           ? "File was modified locally since last spec-factory sync (use --force to overwrite)"
           : "File already exists and is not managed by spec-factory (use --force to overwrite)",
@@ -117,11 +141,31 @@ export function applyPlannedFiles(
       continue;
     }
 
-    if (!dryRun) {
-      writeFileSync(fullPath, file.content, "utf8");
+    entries.push({
+      fullPath,
+      relativePath: file.relativePath,
+      action: "update",
+      contentToWrite: file.content,
+      hash: desiredHash,
+    });
+  }
+
+  // Pass 2: apply writes only when dryRun is false and zero conflicts were detected
+  const results: WriteOperationResult[] = [];
+  const newHashes: Record<string, string> = {};
+  const shouldWrite = !dryRun && !hasConflicts;
+
+  for (const entry of entries) {
+    newHashes[entry.relativePath] = entry.hash;
+    if (shouldWrite && (entry.action === "create" || entry.action === "update") && entry.contentToWrite !== undefined) {
+      mkdirSync(path.dirname(entry.fullPath), { recursive: true });
+      writeFileSync(entry.fullPath, entry.contentToWrite, "utf8");
     }
-    newHashes[file.relativePath] = desiredHash;
-    results.push({ relativePath: file.relativePath, action: "update" });
+    results.push({
+      relativePath: entry.relativePath,
+      action: entry.action,
+      ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
+    });
   }
 
   return { results, newHashes, hasConflicts };

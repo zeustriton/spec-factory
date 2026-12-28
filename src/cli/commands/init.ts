@@ -38,15 +38,6 @@ export function runInit(options: InitOptions): number {
     planned.push(...renderSecurityHookFiles());
   }
 
-  if (!dryRun) {
-    if (mode === "hybrid" || mode === "greenfield") {
-      mkdirSync(path.join(targetDir, "specs"), { recursive: true });
-    }
-    if (mode === "hybrid" || mode === "brownfield") {
-      mkdirSync(path.join(targetDir, "changes"), { recursive: true });
-    }
-  }
-
   const summary = applyPlannedFiles(targetDir, planned, {
     dryRun,
     force,
@@ -54,6 +45,12 @@ export function runInit(options: InitOptions): number {
   });
 
   if (!dryRun && !summary.hasConflicts) {
+    if (mode === "hybrid" || mode === "greenfield") {
+      mkdirSync(path.join(targetDir, "specs"), { recursive: true });
+    }
+    if (mode === "hybrid" || mode === "brownfield") {
+      mkdirSync(path.join(targetDir, "changes"), { recursive: true });
+    }
     writeManifest(targetDir, {
       version: "1",
       toolVersion: options.toolVersion,
@@ -97,7 +94,11 @@ export function runInit(options: InitOptions): number {
       )}\n`,
     );
   } else {
-    const header = dryRun ? "[dry-run] Planned spec-factory init" : "spec-factory initialized";
+    const header = dryRun
+      ? "[dry-run] Planned spec-factory init"
+      : summary.hasConflicts
+        ? "Conflicts detected — no files were written"
+        : "spec-factory initialized";
     process.stdout.write(`${header} (${mode}) for tools: ${tools.join(", ")}\n`);
     for (const r of summary.results) {
       const suffix = r.reason ? ` — ${r.reason}` : "";

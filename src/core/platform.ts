@@ -4,7 +4,7 @@ import {
   type SpawnSyncOptionsWithStringEncoding,
   type SpawnSyncReturns,
 } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 const UNSAFE_CMD_CHARS_REGEX = /[\r\n&|<>^%!"]/;
@@ -35,13 +35,14 @@ export function resolveExecutableOnPath(
 
   const isWin = platform === "win32";
   const hasExplicitExt = path.extname(command) !== "";
+  const pathextList = pathext
+    .split(";")
+    .map((ext) => ext.trim())
+    .filter((ext) => ext.length > 0 && ext.toLowerCase() !== ".ps1");
   const extensions = isWin
     ? hasExplicitExt
-      ? [""]
-      : pathext
-          .split(";")
-          .map((ext) => ext.trim())
-          .filter((ext) => ext.length > 0 && ext.toLowerCase() !== ".ps1")
+      ? ["", ...pathextList]
+      : pathextList
     : [""];
 
   const hasSeparator = command.includes("/") || command.includes("\\");
@@ -74,7 +75,12 @@ export function resolveNpmCliPath(
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   const npmExecPath = env.npm_execpath;
-  if (npmExecPath && JS_EXT_REGEX.test(npmExecPath) && isExecutableFile(npmExecPath)) {
+  if (
+    npmExecPath &&
+    JS_EXT_REGEX.test(npmExecPath) &&
+    path.basename(npmExecPath).toLowerCase() === "npm-cli.js" &&
+    isExecutableFile(npmExecPath)
+  ) {
     return npmExecPath;
   }
 
@@ -115,15 +121,28 @@ export function resolveNodeShimScript(cmdPath: string): string | null {
   const allowedRoot =
     path.basename(shimDir).toLowerCase() === ".bin" ? path.resolve(shimDir, "..") : shimDir;
 
-  if (!resolvedScript.startsWith(`${allowedRoot}${path.sep}`)) {
+  if (!isExecutableFile(resolvedScript)) return null;
+
+  try {
+    const allowedRootReal = realpathSync(allowedRoot);
+    const resolvedReal = realpathSync(resolvedScript);
+    const rootPrefix = allowedRootReal.endsWith(path.sep) ? allowedRootReal : `${allowedRootReal}${path.sep}`;
+    const inRoot =
+      process.platform === "win32"
+        ? resolvedReal.toLowerCase().startsWith(rootPrefix.toLowerCase())
+        : resolvedReal.startsWith(rootPrefix);
+    if (!inRoot) return null;
+    return resolvedScript;
+  } catch {
     return null;
   }
-
-  return isExecutableFile(resolvedScript) ? resolvedScript : null;
 }
 
-function quoteCmdArg(arg: string): string {
-  return NEEDS_CMD_QUOTE_REGEX.test(arg) ? `"${arg}"` : arg;
+export function quoteCmdArg(arg: string): string {
+  if (arg === "") return '""';
+  if (!NEEDS_CMD_QUOTE_REGEX.test(arg)) return arg;
+  const escaped = arg.replace(/(\\*)$/, "$1$1");
+  return `"${escaped}"`;
 }
 
 function makeErrorResult<T extends string | Buffer>(
