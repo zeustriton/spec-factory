@@ -28,11 +28,19 @@
 | **`security-release`** | `release` | Gate **OWASP Top 10:2025 + LLM Top 10 v2.0 + ASVS v5.0 + API Security + AISVS**, `gitleaks`/`semgrep`/`osv-scanner` y archive |
 
 ## Comandos principales (v0.8.0)
-- `spec-factory init --tools all --mode hybrid --with-hooks` — Instala adaptadores y hooks pre-commit (`gitleaks` + `semgrep`). **Detecta repos `.NET / C#` automáticamente** (`*.sln`, `*.slnx`, `*.csproj`).
-- `spec-factory new-change <slug>` — Crea la carpeta brownfield `changes/<slug>/`.
-- `spec-factory check-gate <ruta>` — Verifica mecánicamente contratos, QA independiente (`PASS`), checklist OWASP (`APPROVED`), placeholders, `npm audit` y `osv-scanner`.
-- `spec-factory doctor` — Revisa motores SDD, servidores MCP (`codebase-memory-mcp`, `semgrep-mcp`) y escáneres (`gitleaks`, `semgrep`, `pre-commit`, `osv-scanner`, `trivy`, `k6`).
+- `spec-factory init --tools all --mode hybrid --with-hooks` — Instala adaptadores y hooks pre-commit (`gitleaks v8.30.1` + `semgrep v1.190.0`). Preflight transaccional y **detección automática de repos `.NET / C#`** (`*.sln`, `*.slnx`, `*.csproj`).
+- `spec-factory new-change <slug> [--with-ux]` — Crea la carpeta brownfield `changes/<slug>/` (con `--with-ux` agrega [`ux-spec.md`](../../core/templates/ux-spec.md) bajo demanda).
+- `spec-factory ux <slug> [--from-bmad | --import <ruta.md>]` — Crea o importa `ux-spec.md` desde `_bmad-output/` con validación segura (solo `.md`/`.markdown`, confinado dentro del repo).
+- `spec-factory check-gate <ruta>` — Verifica mecánicamente contratos, QA independiente (`PASS`), checklist OWASP (`APPROVED`), `ux-states`/`ux-a11y` (si existe `ux-spec.md`), placeholders, `npm audit` y `osv-scanner`.
+- `spec-factory archive <slug>` — Archiva solo cambios que pasaron `check-gate` (sin `--skip-gate`), con backup/rollback atómico en `--force`, merge a `specs/<slug>.md` o delegación real a `openspec archive`.
+- `spec-factory engine run <specify|openspec> <acción> [args...]` — Ejecuta acciones allowlisteadas reales con `shell: false` (en `bmad-method` usa `delegate` sin inventar flags).
+- `spec-factory doctor` — Reporta motores SDD con modo honesto (`[bridged]` / `[passthrough]`), artefactos del workspace (`.specify/`, `speckit-*`, `openspec/`, `_bmad-output/`), MCP y escáneres con hints multi-OS (`winget`/`scoop`/`brew`).
 - `spec-factory bootstrap [--apply]` y `spec-factory delegate <engine>` — Orquesta `specify`, `openspec` y `bmad-method`.
+
+## Novedades clave (`v0.6.2` → `v0.8.0`)
+- **Multiplataforma Windows + Linux + macOS (`v0.6.2`):** ejecución segura de shims `.cmd` y `npm-cli.js` (`shell: false`), normalización CRLF → LF en hashes SHA-256 (sin falso drift con `core.autocrlf=true`) y CI en `ubuntu-latest` + `windows-latest` × Node `20`/`22`.
+- **Endurecimiento (`v0.7.0`):** preflight transaccional en `init`/`sync`/`new-change`, job dedicado de `gitleaks` en CI (`v3.0.0` SHA-pinned), filtro estricto `status: draft` y diagnóstico truncado de `stderr` en `osv-scanner`.
+- **UX real y puentes de motor (`v0.8.0`):** [`core/templates/ux-spec.md`](../../core/templates/ux-spec.md) (12º template, 0 tokens extra en repos backend/CLI), `ux`, `archive`, `engine run` y detección de artefactos locales en `doctor`. **81/81 tests pasando**, CI **5/5 verde**.
 
 ## Ahorro de tokens y detección automática de `.NET / C#`
 1. `AGENTS.md` / `CLAUDE.md` se mantienen cortos (**10 líneas** para reglas universales) y piden usar **`codebase-memory-mcp`** antes de hacer búsquedas masivas.
