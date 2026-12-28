@@ -10,6 +10,7 @@
   <img alt="OWASP Top 10:2025" src="https://img.shields.io/badge/OWASP-Top%2010%3A2025%20%2B%20LLM%20v2.0-10B981?style=flat-square&logo=owasp&logoColor=white"/>
   <img alt="Tests 81 passing" src="https://img.shields.io/badge/tests-81%20passing-10B981?style=flat-square"/>
   <img alt="Zero secrets" src="https://img.shields.io/badge/gitleaks-0%20leaks-059669?style=flat-square"/>
+  <a href="https://github.com/zeustriton/spec-factory/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/zeustriton/spec-factory/actions/workflows/ci.yml/badge.svg"/></a>
 </p>
 
 <p align="center">
@@ -29,9 +30,11 @@
 ```text
 → hybrid, not greenfield-only       (full specs + OpenSpec-style delta specs)
 → 5 sharp roles, not 50 personas    (no context bloat or heavy ceremony)
+→ on-demand UX, not token tax       (ux-spec.md + WCAG 2.2 AA gate only on UI changes)
+→ real engine bridges, not promises (allowlisted engine run, atomic archive, _bmad-output/ import)
 → Author != Reviewer, enforced      (fresh QA session required before release)
 → OWASP-first, mechanically gated   (check-gate + gitleaks + semgrep + osv-scanner)
-→ token-efficient by default        (10-line managed guide + codebase-memory-mcp)
+→ cross-platform (Win/Linux/macOS)  (safe .cmd shims, CRLF-safe hashing, CI 5/5 green)
 → stack-aware (.NET / C# detection) (inline Roslyn/timeout/RAM caveats only in .NET repos)
 ```
 
@@ -72,13 +75,41 @@ Gate PASSED for changes/my-change (12 checks)
   [OK] osv-scanner        0 known vulnerabilities (multi-ecosystem OSV)
 
 $ spec-factory doctor
-  [OK] specify              1.2.0
-  [OK] codebase-memory-mcp  0.12.1
+Upstream SDD Engines (orchestrated):
+  [OK] specify              specify 0.16.5.dev0 [bridged]
+  [OK] openspec             1.11.0 [bridged]
+  [--] bmad-method          not found on PATH [passthrough]  -> install: npm install -g bmad-method
+
+Workspace Engine Artifacts (detected locally):
+  [--] openspec-ws          not initialized in workspace
+  [OK] specify-ws           .specify (10 speckit-* skills)
+  [--] bmad-ws              not initialized in workspace
+
+Security & Perf Scanners:
   [OK] gitleaks             8.30.1
-  [OK] semgrep              1.181.0
-  [OK] osv-scanner          2.7.0
-  [OK] trivy                0.76.1
+  [OK] k6                   v2.4.0
 ```
+
+---
+
+## Real Engine Bridges & On-Demand UX (`v0.8.0`)
+
+Most multi-agent wrappers only *mention* upstream frameworks in docs. `spec-factory` wires them **concretely** — without adding a 6th always-on role or inflating `AGENTS.md` / `CLAUDE.md`:
+
+- **On-demand UX workflow ([`core/templates/ux-spec.md`](./core/templates/ux-spec.md)):**
+  - Scaffold with `spec-factory new-change <slug> --with-ux` or `spec-factory ux <slug>`.
+  - Includes user journeys, information architecture, **`loading` / `empty` / `error` / `success` states matrix**, **WCAG 2.2 AA accessibility checklist**, responsive breakpoints, and QA criteria.
+  - `check-gate` enforces **`ux-states`**, **`ux-a11y`** (zero unchecked `- [ ]`), and placeholders **only when `ux-spec.md` exists** — backend/CLI changes carry zero overhead.
+  - Safe BMAD import: `spec-factory ux <slug> --from-bmad` (or `--import <path>`) pulls `.md`/`.markdown` artifacts from `_bmad-output/` with `realpathSync` confinement (blocks traversal, junctions, and non-markdown files like `.env`).
+- **Allowlisted engine execution (`spec-factory engine run`):**
+  - **OpenSpec (`[bridged]`):** verified allowlist against `openspec 1.11.0` (`init`, `status`, `validate`, `instructions`, `templates`, `schemas`, `context`, `doctor`, `archive`, `list`, `show`).
+  - **GitHub Spec Kit (`[bridged]`):** verified allowlist against `specify 0.16.5.dev0` (`init`, `check`, `workflow`, `event`, `extension`, `preset`, `bundle`, `integration`, `version`).
+  - **BMAD-METHOD (`[passthrough]`):** honestly labeled until installed; no invented CLI flags — use `delegate bmad-method` or import its `_bmad-output/` UX artifacts.
+- **Gate-enforced archive (`spec-factory archive <slug>`):**
+  - Refuses to archive any change failing `check-gate` (no `--skip-gate` bypass).
+  - Validates `YYYY-MM-DD` dates, uses atomic backup + rollback on `--force`, merges delta specs into `specs/<slug>.md` (or respects `skip_specs: true`), and delegates to `openspec archive <slug> --yes` when an OpenSpec change exists.
+- **Cross-platform Windows + Linux + macOS (`v0.6.2` + `v0.7.0`):**
+  - Safe Windows `.cmd` / `npm-cli.js` execution with `shell: false`, CRLF → LF SHA-256 normalization (no false drift under `core.autocrlf=true`), transactional conflict preflight in `init`/`sync`/`new-change`, multi-OS scanner install hints (`winget`/`scoop`/`brew`), and SHA-pinned `gitleaks` + `windows-latest` CI.
 
 ---
 
@@ -105,20 +136,31 @@ cd spec-factory && npm ci && npm run build && npm link
 cd /path/to/your-project
 spec-factory init --tools all --mode hybrid --with-hooks
 
-# Scaffold a new brownfield change directory
+# Scaffold a new brownfield change directory (add --with-ux for UI changes)
 spec-factory new-change add-rate-limit
+spec-factory new-change checkout-flow --with-ux
 
-# Verify contracts, independent QA, OWASP checklist, placeholders, npm audit & osv-scanner
+# Or add/import a UX spec into an existing change (from template or _bmad-output/)
+spec-factory ux checkout-flow --from-bmad
+
+# Verify contracts, independent QA, OWASP checklist, optional UX gate, placeholders, npm audit & osv-scanner
 spec-factory check-gate changes/add-rate-limit
 
-# Inspect upstream engines (specify, openspec, bmad-method), MCP servers & scanners
+# Archive a passing change (merges delta into specs/<slug>.md, or delegates to openspec archive)
+spec-factory archive add-rate-limit
+
+# Run allowlisted upstream engine actions (real CLI power with shell: false)
+spec-factory engine run openspec schemas
+spec-factory engine run specify version
+
+# Inspect upstream engines ([bridged] / [passthrough]), workspace artifacts, MCP servers & scanners
 spec-factory doctor
 
 # Preview or apply upstream SDD engine installs (opt-in only)
 spec-factory bootstrap
 spec-factory bootstrap --apply
 
-# Delegate directly to an installed upstream engine (flags pass through directly)
+# Escape hatch: pass flags directly to an installed upstream engine
 spec-factory delegate specify --version
 ```
 
@@ -134,7 +176,7 @@ spec-factory delegate specify --version
 | **Cursor** (`cursor`) | `.cursor/skills/sf-*/SKILL.md`, `.cursor/rules/spec-factory.mdc` | Always-apply rule + reload hint |
 | **Orca** (`orca`) | `.orca/playbooks/worktree-handoff.md`, `AGENTS.md` | Parallel git worktree & fresh-session handoffs |
 
-Shared templates live once under `.spec-factory/templates/`: `constitution.md`, `spec.md`, `delta-spec.md`, `plan.md`, `adr.md`, `tasks.md`, `qa-report.md`, `handoff.md`, `security-checklist.md`, `perf-thresholds.md` (`grafana/k6`), and `codebase-memory-guide.md`.
+Shared templates (12 total) live once under `.spec-factory/templates/` (source: [`core/templates/`](./core/templates/)): `constitution.md`, `spec.md`, `delta-spec.md`, `plan.md`, `adr.md`, `tasks.md`, [`ux-spec.md`](./core/templates/ux-spec.md), `qa-report.md`, `handoff.md`, `security-checklist.md`, `perf-thresholds.md` (`grafana/k6`), and `codebase-memory-guide.md`.
 
 ---
 
