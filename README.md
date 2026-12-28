@@ -92,7 +92,7 @@ Security & Perf Scanners:
 
 ---
 
-## Real Engine Bridges & On-Demand UX (`v0.8.0`)
+## Real Engine Bridges & On-Demand UX
 
 Most multi-agent wrappers only *mention* upstream frameworks in docs. `spec-factory` wires them **concretely** — without adding a 6th always-on role or inflating `AGENTS.md` / `CLAUDE.md`:
 
@@ -108,7 +108,7 @@ Most multi-agent wrappers only *mention* upstream frameworks in docs. `spec-fact
 - **Gate-enforced archive (`spec-factory archive <slug>`):**
   - Refuses to archive any change failing `check-gate` (no `--skip-gate` bypass).
   - Validates `YYYY-MM-DD` dates, uses atomic backup + rollback on `--force`, merges delta specs into `specs/<slug>.md` (or respects `skip_specs: true`), and delegates to `openspec archive <slug> --yes` when an OpenSpec change exists.
-- **Cross-platform Windows + Linux + macOS (`v0.6.2` + `v0.7.0`):**
+- **Cross-platform Windows + Linux + macOS:**
   - Safe Windows `.cmd` / `npm-cli.js` execution with `shell: false`, CRLF → LF SHA-256 normalization (no false drift under `core.autocrlf=true`), transactional conflict preflight in `init`/`sync`/`new-change`, multi-OS scanner install hints (`winget`/`scoop`/`brew`), and SHA-pinned `gitleaks` + `windows-latest` CI.
 
 ---
