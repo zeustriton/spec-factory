@@ -36,10 +36,11 @@ program
   .description("Initialize spec-factory roles, workflows, templates, and tool adapters")
   .option("--tools <list>", "Comma-separated tools (claude,opencode,codex,cursor,orca) or 'all'", "all")
   .option("--mode <mode>", "Workflow mode: hybrid, greenfield, or brownfield", "hybrid")
+  .option("--with-hooks", "Scaffold .pre-commit-config.yaml, safe .gitleaks.toml, and .semgrepignore", false)
   .option("--dry-run", "Preview changes without writing files", false)
   .option("--force", "Overwrite conflicting files", false)
   .option("--json", "Output JSON result", false)
-  .action((opts: { tools: string; mode: string; dryRun: boolean; force: boolean; json: boolean }) => {
+  .action((opts: { tools: string; mode: string; withHooks: boolean; dryRun: boolean; force: boolean; json: boolean }) => {
     try {
       const code = runInit({ ...opts, toolVersion: version });
       process.exitCode = code;

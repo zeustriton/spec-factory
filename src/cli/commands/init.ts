@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { ADAPTER_REGISTRY, generateAllPlannedFiles, parseToolSelection } from "../../adapters/index.js";
+import { renderSecurityHookFiles } from "../../adapters/render.js";
 import { loadCore } from "../../core/loader.js";
 import { ModeSchema } from "../../core/schemas.js";
 import { readManifest, writeManifest } from "../../fs/fingerprint.js";
@@ -9,6 +10,7 @@ import { applyPlannedFiles } from "../../fs/writer.js";
 export interface InitOptions {
   tools: string;
   mode: string;
+  withHooks?: boolean;
   dryRun?: boolean;
   force?: boolean;
   json?: boolean;
@@ -32,6 +34,9 @@ export function runInit(options: InitOptions): number {
   const core = loadCore();
   const previousManifest = readManifest(targetDir);
   const planned = generateAllPlannedFiles(core, tools, mode, targetDir);
+  if (options.withHooks) {
+    planned.push(...renderSecurityHookFiles());
+  }
 
   if (!dryRun) {
     if (mode === "hybrid" || mode === "greenfield") {
