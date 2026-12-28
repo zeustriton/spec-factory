@@ -13,6 +13,7 @@ import { runInit } from "./commands/init.js";
 import { runNewChange } from "./commands/new-change.js";
 import { runSync } from "./commands/sync.js";
 import { runUx } from "./commands/ux.js";
+import { runV2Init, runV2New, runV2Verify } from "./commands/v2.js";
 import { runValidate } from "./commands/validate.js";
 
 function readPackageVersion(): string {
@@ -244,5 +245,72 @@ engineCmd
     const code = runEngineAction({ engine, action, args });
     process.exitCode = code;
   });
+
+const v2Cmd = program
+  .command("v2")
+  .description("Experimental minimal adoption pilot (init --local, 1-file new, executable verify)");
+
+v2Cmd
+  .command("init")
+  .description("Create 1 concise guide file + .specs/ (use --local for 0 git/PR noise)")
+  .option("--tool <tool>", "Target guide file: agents, claude, or cursor", "agents")
+  .option("--local", "Add generated paths to .git/info/exclude (zero team PR noise)", false)
+  .option("--dry-run", "Preview without writing files", false)
+  .option("--json", "Output JSON result", false)
+  .action((opts: { tool: string; local: boolean; dryRun: boolean; json: boolean }) => {
+    try {
+      process.exitCode = runV2Init(opts);
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
+  });
+
+v2Cmd
+  .command("new")
+  .description("Create a single-file spec at .specs/<slug>.md")
+  .argument("<slug>", "Lowercase change slug (letters, digits, hyphens)")
+  .option("--trivial", "Create a compact docs/assets-only spec", false)
+  .option("--dry-run", "Preview without writing", false)
+  .option("--force", "Overwrite existing .specs/<slug>.md", false)
+  .option("--json", "Output JSON result", false)
+  .action((slug: string, opts: { trivial: boolean; dryRun: boolean; force: boolean; json: boolean }) => {
+    try {
+      process.exitCode = runV2New({ slug, ...opts });
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
+  });
+
+v2Cmd
+  .command("verify")
+  .description("Verify real git diff, test evidence, and native stack scans (no markdown QA theater)")
+  .argument("[slug]", "Optional .specs/<slug>.md name")
+  .option("--cmd <cmd>", "Optional verification command executed with shell: false")
+  .option("--base <ref>", "Base git ref for diff comparison", "origin/main")
+  .option("--no-audit", "Skip native dependency scans (npm audit / dotnet-vuln)")
+  .option("--pr-summary", "Output Markdown PR summary", false)
+  .option("--json", "Output JSON result", false)
+  .action(
+    (
+      slug: string | undefined,
+      opts: { cmd?: string; base: string; audit: boolean; prSummary: boolean; json: boolean },
+    ) => {
+      try {
+        process.exitCode = runV2Verify({
+          ...(slug !== undefined ? { slug } : {}),
+          ...(opts.cmd !== undefined ? { cmd: opts.cmd } : {}),
+          base: opts.base,
+          audit: opts.audit,
+          prSummary: opts.prSummary,
+          json: opts.json,
+        });
+      } catch (err) {
+        process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exitCode = 1;
+      }
+    },
+  );
 
 program.parse(process.argv);
