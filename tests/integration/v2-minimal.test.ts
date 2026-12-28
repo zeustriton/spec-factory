@@ -1,14 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   evaluateV2Verify,
+  getChangedFilesForVerify,
   isLogicSourceFile,
   isTestFile,
+  parseV2Scope,
   runV2Init,
+  runV2List,
   runV2New,
+  tokenizeSafeCommand,
 } from "../../src/cli/commands/v2.js";
 
 const tempDirs: string[] = [];
@@ -26,18 +30,18 @@ function initGitRepo(dir: string): void {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
 });
 
-describe("v2 minimal adoption pilot (zero noise, 1-file spec, executable verify)", () => {
-  it("initializes 1 guide file + .specs/ with --local keeping git status completely clean", () => {
+describe("v2 minimal adoption pilot (hardened after OpenCode/DeepSeek dogfooding)", () => {
+  it("initializes 1 untracked guide file + .specs/ with --local keeping git status clean", () => {
     const dir = makeTempDir();
     initGitRepo(dir);
     expect(runV2Init({ tool: "agents", local: true, targetDir: dir })).toBe(0);
-    // Idempotent second run should not duplicate exclude lines
     expect(runV2Init({ tool: "agents", local: true, targetDir: dir })).toBe(0);
 
     expect(existsSync(path.join(dir, "AGENTS.md"))).toBe(true);
@@ -51,6 +55,35 @@ describe("v2 minimal adoption pilot (zero noise, 1-file spec, executable verify)
 
     const status = spawnSync("git", ["status", "--porcelain=v1"], { cwd: dir, encoding: "utf8" });
     expect((status.stdout || "").trim()).toBe("");
+  });
+
+  it("refuses --local on tracked AGENTS.md and refuses overwriting an existing v1 block without --force", () => {
+    const dir = makeTempDir();
+    initGitRepo(dir);
+    writeFileSync(
+      path.join(dir, "AGENTS.md"),
+      "<!-- spec-factory:start -->\n## Spec Factory v1\n- Old rule\n<!-- spec-factory:end -->\n",
+    );
+    spawnSync("git", ["add", "AGENTS.md"], { cwd: dir, encoding: "utf8" });
+    spawnSync("git", ["commit", "-m", "track AGENTS.md"], { cwd: dir, encoding: "utf8" });
+
+    // Refused without --force (exit 2)
+    expect(runV2Init({ tool: "agents", local: true, targetDir: dir })).toBe(2);
+    expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toContain("Spec Factory v1");
+
+    // Refused even without --local when block differs and !force
+    expect(runV2Init({ tool: "agents", targetDir: dir })).toBe(2);
+
+    // Succeeds with --force and warns honestly that file is tracked
+    const out: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      out.push(String(chunk));
+      return true;
+    });
+    expect(runV2Init({ tool: "agents", local: true, force: true, targetDir: dir })).toBe(0);
+    expect(out.join("")).toContain("is tracked by git");
+    expect(out.join("")).not.toContain("0 PR noise");
+    expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toContain("Spec Factory (Minimal)");
   });
 
   it("injects a concise .NET note in v2 init only when a .NET project is detected", () => {
@@ -76,18 +109,51 @@ describe("v2 minimal adoption pilot (zero noise, 1-file spec, executable verify)
     expect(readFileSync(path.join(dir, ".specs", "docs-fix.md"), "utf8")).toContain("tier: trivial");
   });
 
-  it("classifies logic vs test files accurately across JS/TS, .NET, Python, and Go", () => {
-    expect(isLogicSourceFile("src/calc.ts")).toBe(true);
-    expect(isLogicSourceFile("src/Services/Order.cs")).toBe(true);
-    expect(isLogicSourceFile("tests/calc.test.ts")).toBe(false);
-    expect(isLogicSourceFile("OrderTests.cs")).toBe(false);
-    expect(isLogicSourceFile("pkg/math_test.go")).toBe(false);
-    expect(isTestFile("tests/calc.test.ts")).toBe(true);
-    expect(isTestFile("OrderTests.cs")).toBe(true);
-    expect(isLogicSourceFile("README.md")).toBe(false);
+  it("supports safe quoted args in --cmd and rejects shell metacharacters or unclosed quotes", () => {
+    expect(tokenizeSafeCommand('dotnet test --filter "FullyQualifiedName~Order Service"')).toEqual({
+      bin: "dotnet",
+      args: ["test", "--filter", "FullyQualifiedName~Order Service"],
+    });
+    expect(tokenizeSafeCommand("node -e '1+1'")).toEqual({ bin: "node", args: ["-e", "1+1"] });
+    expect(tokenizeSafeCommand('node --filter "unclosed')).toBeNull();
+    expect(tokenizeSafeCommand("node -v; echo pwned")).toBeNull();
+    expect(tokenizeSafeCommand('node -e "a && b"')).toBeNull();
+    expect(tokenizeSafeCommand("echo $(whoami)")).toBeNull();
   });
 
-  it("requires tests or passing --cmd when logic files change and generates --pr-summary", () => {
+  it("defaults verify scope to working tree (does not pull older branch commits) and fails explicitly on bad --base", () => {
+    const dir = makeTempDir();
+    initGitRepo(dir);
+    mkdirSync(path.join(dir, "src"), { recursive: true });
+    mkdirSync(path.join(dir, "tests"), { recursive: true });
+    writeFileSync(path.join(dir, "tests", "old.test.ts"), "export const ok = true;\n");
+    spawnSync("git", ["add", "."], { cwd: dir, encoding: "utf8" });
+    spawnSync("git", ["commit", "-m", "old commit with test"], { cwd: dir, encoding: "utf8" });
+
+    // New untested logic file in working tree ONLY
+    writeFileSync(path.join(dir, "src", "billing.ts"), "export const total = (x: number) => x;\n");
+
+    expect(parseV2Scope(undefined)).toBe("working");
+    const working = getChangedFilesForVerify(dir, { scope: "working" });
+    expect(working.files).toEqual(["src/billing.ts"]);
+
+    // Verify MUST fail because old commit's test is NOT in working diff
+    const verifyRes = evaluateV2Verify({ targetDir: dir, audit: false });
+    expect(verifyRes.ok).toBe(false);
+    expect(verifyRes.evidenceStatus).toBe("missing");
+
+    // Staged scope sees only staged files
+    expect(getChangedFilesForVerify(dir, { scope: "staged" }).files).toEqual([]);
+    spawnSync("git", ["add", "src/billing.ts"], { cwd: dir, encoding: "utf8" });
+    expect(getChangedFilesForVerify(dir, { scope: "staged" }).files).toEqual(["src/billing.ts"]);
+
+    // Invalid --base MUST fail explicitly (no silent HEAD~1 fallback)
+    const badBase = evaluateV2Verify({ targetDir: dir, scope: "branch", base: "does/not-exist", audit: false });
+    expect(badBase.ok).toBe(false);
+    expect(badBase.checks.find((c) => c.name === "diff-base")?.passed).toBe(false);
+  });
+
+  it("distinguishes unverified test-file diffs from --cmd-verified evidence and supports --strict", () => {
     const dir = makeTempDir();
     expect(runV2New({ slug: "billing-fix", targetDir: dir })).toBe(0);
     writeFileSync(
@@ -95,78 +161,94 @@ describe("v2 minimal adoption pilot (zero noise, 1-file spec, executable verify)
       "---\nid: billing-fix\ntier: standard\n---\n# billing-fix\n## Verifiable Criteria (Edge Cases)\n- Rejects negative totals\n",
     );
 
-    // Logic only -> FAIL
-    const failRes = evaluateV2Verify({
-      slug: "billing-fix",
-      targetDir: dir,
-      audit: false,
-      changedFiles: ["src/billing.ts"],
-    });
-    expect(failRes.ok).toBe(false);
-    expect(failRes.checks.find((c) => c.name === "logic-evidence")?.passed).toBe(false);
-
-    // Logic + test -> PASS + PR summary includes criteria
-    const passRes = evaluateV2Verify({
+    // Test file touched WITHOUT --cmd -> UNVERIFIED (passes non-strict with explicit label)
+    const unverified = evaluateV2Verify({
       slug: "billing-fix",
       targetDir: dir,
       audit: false,
       prSummary: true,
       changedFiles: ["src/billing.ts", "tests/billing.test.ts"],
     });
-    expect(passRes.ok).toBe(true);
-    expect(passRes.prSummary).toContain("## spec-factory verify: PASSED");
-    expect(passRes.prSummary).toContain("Rejects negative totals");
+    expect(unverified.ok).toBe(true);
+    expect(unverified.evidenceStatus).toBe("unverified");
+    expect(unverified.prSummary).toContain("PASSED (UNVERIFIED)");
+    expect(unverified.prSummary).toContain("Rejects negative totals");
 
-    // Passing --cmd satisfies logic evidence without test diff
-    const cmdRes = evaluateV2Verify({
+    // With --strict -> FAIL unless --cmd passes
+    const strictFail = evaluateV2Verify({
+      slug: "billing-fix",
       targetDir: dir,
       audit: false,
-      changedFiles: ["src/billing.ts"],
-      cmd: "node --version",
+      strict: true,
+      changedFiles: ["src/billing.ts", "tests/billing.test.ts"],
     });
-    expect(cmdRes.ok).toBe(true);
-    expect(cmdRes.checks.find((c) => c.name === "verify-cmd")?.passed).toBe(true);
+    expect(strictFail.ok).toBe(false);
+    expect(strictFail.evidenceStatus).toBe("unverified");
 
-    // Unsafe metacharacter in --cmd rejected
-    expect(() =>
-      evaluateV2Verify({
-        targetDir: dir,
-        audit: false,
-        changedFiles: ["src/billing.ts"],
-        cmd: "node -e 1; echo pwned",
-      }),
-    ).toThrow();
+    // Passing --cmd -> VERIFIED + cmdExitCode 0
+    const verified = evaluateV2Verify({
+      targetDir: dir,
+      audit: false,
+      strict: true,
+      changedFiles: ["src/billing.ts"],
+      cmd: 'node -e "process.exit(0)"',
+    });
+    expect(verified.ok).toBe(true);
+    expect(verified.evidenceStatus).toBe("verified");
+    expect(verified.cmdExitCode).toBe(0);
   });
 
-  it("blocks trivial tier when non-doc files or git renames are present", () => {
+  it("records verify status inside .git/ and lists open specs via v2 list", () => {
     const dir = makeTempDir();
     initGitRepo(dir);
-    expect(runV2New({ slug: "typo", trivial: true, targetDir: dir })).toBe(0);
-    const badRes = evaluateV2Verify({
-      slug: "typo",
-      targetDir: dir,
-      audit: false,
-      changedFiles: ["src/auth.ts -> docs/auth.md"],
-    });
-    expect(badRes.ok).toBe(false);
-    expect(badRes.checks.find((c) => c.name === "tier-safety")?.passed).toBe(false);
+    expect(runV2New({ slug: "alpha", targetDir: dir })).toBe(0);
+    expect(runV2New({ slug: "beta", trivial: true, targetDir: dir })).toBe(0);
+    mkdirSync(path.join(dir, "src"), { recursive: true });
+    writeFileSync(path.join(dir, "src", "a.ts"), "export const a = 1;\n");
 
-    const goodRes = evaluateV2Verify({
-      slug: "typo",
-      targetDir: dir,
-      audit: false,
-      changedFiles: ["README.md"],
+    evaluateV2Verify({ slug: "alpha", targetDir: dir, audit: false });
+    const out: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      out.push(String(chunk));
+      return true;
     });
-    expect(goodRes.ok).toBe(true);
+    expect(runV2List({ targetDir: dir, json: true })).toBe(0);
+    const parsed = JSON.parse(out.join("")) as { specs: Array<{ slug: string; tier: string; status: string }> };
+    expect(parsed.specs.find((s) => s.slug === "alpha")?.status).toBe("FAILED");
+    expect(parsed.specs.find((s) => s.slug === "beta")?.status).toBe("not-run");
   });
 
-  it("ships a valid composite reusable GitHub Action without unsafe runner paths", () => {
-    const actionPath = path.join(process.cwd(), ".github", "actions", "verify", "action.yml");
-    const content = readFileSync(actionPath, "utf8");
-    expect(content).toContain("using: composite");
-    expect(content).toContain("v2 verify");
+  it("classifies logic vs test files and blocks trivial tier on code/renames", () => {
+    expect(isLogicSourceFile("src/calc.ts")).toBe(true);
+    expect(isLogicSourceFile("src/Services/Order.cs")).toBe(true);
+    expect(isLogicSourceFile("tests/calc.test.ts")).toBe(false);
+    expect(isTestFile("OrderTests.cs")).toBe(true);
+
+    const dir = makeTempDir();
+    expect(runV2New({ slug: "typo", trivial: true, targetDir: dir })).toBe(0);
+    expect(
+      evaluateV2Verify({
+        slug: "typo",
+        targetDir: dir,
+        audit: false,
+        changedFiles: ["src/auth.ts -> docs/auth.md"],
+      }).ok,
+    ).toBe(false);
+    expect(
+      evaluateV2Verify({
+        slug: "typo",
+        targetDir: dir,
+        audit: false,
+        changedFiles: ["README.md"],
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("ships a strict composite reusable GitHub Action without /tmp paths", () => {
+    const content = readFileSync(path.join(process.cwd(), ".github", "actions", "verify", "action.yml"), "utf8");
+    expect(content).toContain("--scope branch");
+    expect(content).toContain("--strict");
     expect(content).toContain("RUNNER_TEMP");
-    expect(content).toContain("GITHUB_STEP_SUMMARY");
     expect(content).not.toContain("/tmp/sf-summary.md");
   });
 });

@@ -1,26 +1,73 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { detectDotnetProject } from "../../adapters/render.js";
 import { spawnCrossPlatform } from "../../core/platform.js";
-import { upsertManagedBlock } from "../../fs/managed-block.js";
+import { extractManagedBlock, upsertManagedBlock, wrapManagedBlock } from "../../fs/managed-block.js";
 import {
   collectUnsafeTrivialFiles,
   type GateCheckResult,
   runDotnetVulnCheck,
-  tokenizeVerifyCommand,
 } from "./check-gate.js";
 
 export type V2Tool = "agents" | "claude" | "cursor";
+export type V2Scope = "working" | "staged" | "branch";
 
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-]*$/;
 const TEST_FILE_REGEX =
   /(^|\/)(__tests__|tests?|spec|specs)(\/|$)|\.(test|spec)\.[a-z0-9]+$|Tests?\.(cs|java|go|py)$|_test\.go$/i;
 const LOGIC_EXT_REGEX = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|cs|vb|fs|py|go|rs|java|kt|rb|php|sql)$/i;
+const UNSAFE_CMD_META_REGEX = /[\r\n\0&|;><$`%!^]/;
 
 export function parseV2Tool(raw?: string): V2Tool {
   const val = (raw ?? "agents").trim().toLowerCase();
   if (val === "agents" || val === "claude" || val === "cursor") return val;
   throw new Error(`Invalid tool '${raw}'. Valid values: agents, claude, cursor`);
+}
+
+export function parseV2Scope(raw?: string): V2Scope {
+  const val = (raw ?? "working").trim().toLowerCase();
+  if (val === "working" || val === "staged" || val === "branch") return val;
+  throw new Error(`Invalid scope '${raw}'. Valid values: working, staged, branch`);
+}
+
+export function tokenizeSafeCommand(raw: string): { bin: string; args: string[] } | null {
+  if (!raw || UNSAFE_CMD_META_REGEX.test(raw)) return null;
+  const tokens: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+  let inToken = false;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      inToken = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (inToken) {
+        tokens.push(current);
+        current = "";
+        inToken = false;
+      }
+      continue;
+    }
+    current += ch;
+    inToken = true;
+  }
+
+  if (quote !== null) return null;
+  if (inToken) tokens.push(current);
+  if (tokens.length === 0 || !tokens[0]) return null;
+  return { bin: tokens[0], args: tokens.slice(1) };
 }
 
 function guidePathForTool(tool: V2Tool): string {
@@ -34,7 +81,7 @@ export function renderMinimalGuideBlock(options: { isDotnet?: boolean } = {}): s
     "## Spec Factory (Minimal)",
     "- **Plan in 1 file:** `spec-factory v2 new <slug>` creates `.specs/<slug>.md` (problem, changes, edge cases, risks).",
     "- **Verify with real evidence:** run `spec-factory v2 verify [slug] --cmd \"<test cmd>\"` before opening a PR.",
-    "- **Logic changes need tests:** changing source files requires adding/updating a test or passing `--cmd`.",
+    "- **Logic changes need proof:** execute tests with `--cmd` (touching a test file alone is reported as unverified).",
     "- **Security baseline:** OWASP defaults, `shell: false`, no secrets, native dependency scans (`npm audit` / `dotnet-vuln`).",
   ];
   if (options.isDotnet) {
@@ -45,8 +92,8 @@ export function renderMinimalGuideBlock(options: { isDotnet?: boolean } = {}): s
   return lines.join("\n");
 }
 
-function resolveGitInfoExclude(projectRoot: string): string | null {
-  const res = spawnCrossPlatform("git", ["rev-parse", "--git-path", "info/exclude"], {
+function resolveGitPath(projectRoot: string, subPath: string): string | null {
+  const res = spawnCrossPlatform("git", ["rev-parse", "--git-path", subPath], {
     cwd: projectRoot,
     encoding: "utf8",
     timeout: 5_000,
@@ -54,11 +101,20 @@ function resolveGitInfoExclude(projectRoot: string): string | null {
   if (res.error || res.status !== 0) return null;
   const relOrAbs = (res.stdout || "").trim();
   if (!relOrAbs) return null;
-  return path.isAbsolute(relOrAbs) ? relOrAbs : path.resolve(projectRoot, relOrAbs);
+  return path.isAbsolute(relOrAbs) ? path.resolve(relOrAbs) : path.resolve(projectRoot, relOrAbs);
+}
+
+export function isGitTracked(projectRoot: string, relativePath: string): boolean {
+  const res = spawnCrossPlatform("git", ["ls-files", "--error-unmatch", relativePath], {
+    cwd: projectRoot,
+    encoding: "utf8",
+    timeout: 5_000,
+  });
+  return !res.error && res.status === 0;
 }
 
 export function appendGitLocalExclude(projectRoot: string, entries: readonly string[]): string | null {
-  const excludePath = resolveGitInfoExclude(projectRoot);
+  const excludePath = resolveGitPath(projectRoot, "info/exclude");
   if (!excludePath) return null;
   mkdirSync(path.dirname(excludePath), { recursive: true });
   const existing = existsSync(excludePath) ? readFileSync(excludePath, "utf8") : "";
@@ -75,6 +131,7 @@ export function appendGitLocalExclude(projectRoot: string, entries: readonly str
 export interface V2InitOptions {
   tool?: string;
   local?: boolean;
+  force?: boolean;
   dryRun?: boolean;
   json?: boolean;
   targetDir?: string;
@@ -83,13 +140,38 @@ export interface V2InitOptions {
 export function runV2Init(options: V2InitOptions = {}): number {
   const root = path.resolve(options.targetDir ?? process.cwd());
   const tool = parseV2Tool(options.tool);
-  const guideRel = guidePathForTool(tool);
+  const guideRel = guidePathForTool(tool).replace(/\\/g, "/");
   const guideAbs = path.join(root, guideRel);
   const specsDir = path.join(root, ".specs");
   const isDotnet = detectDotnetProject(root);
   const inner = renderMinimalGuideBlock({ isDotnet });
+  const targetBlock = wrapManagedBlock(inner);
 
   const existing = existsSync(guideAbs) ? readFileSync(guideAbs, "utf8") : null;
+  const guideTracked = isGitTracked(root, guideRel);
+  const existingBlock = existing ? extractManagedBlock(existing) : null;
+  const blockDiffers = existingBlock !== null && existingBlock.replace(/\r\n/g, "\n") !== targetBlock;
+
+  if (options.local && guideTracked && !options.force) {
+    const msg = `${guideRel} is already tracked by git; .git/info/exclude only hides untracked files. Refusing to modify it without --force (or pick another --tool such as claude/cursor).`;
+    if (options.json) {
+      process.stdout.write(`${JSON.stringify({ command: "v2 init", ok: false, error: msg, tracked: true }, null, 2)}\n`);
+    } else {
+      process.stderr.write(`Error: ${msg}\n`);
+    }
+    return 2;
+  }
+
+  if (blockDiffers && !options.force) {
+    const msg = `${guideRel} already contains a different spec-factory managed block (e.g. v1 or custom). Pass --force to replace it.`;
+    if (options.json) {
+      process.stdout.write(`${JSON.stringify({ command: "v2 init", ok: false, error: msg, conflict: true }, null, 2)}\n`);
+    } else {
+      process.stderr.write(`Error: ${msg}\n`);
+    }
+    return 2;
+  }
+
   const updated =
     tool === "cursor" && existing === null
       ? `---\ndescription: spec-factory minimal rules\nalwaysApply: true\n---\n\n${upsertManagedBlock(null, inner)}`
@@ -101,30 +183,37 @@ export function runV2Init(options: V2InitOptions = {}): number {
     writeFileSync(guideAbs, updated, "utf8");
     mkdirSync(specsDir, { recursive: true });
     if (options.local) {
-      const localEntries = [guideRel.replace(/\\/g, "/"), ".specs/"];
-      if (tool === "cursor") localEntries.push(".cursor/rules/spec-factory.mdc");
-      excludedVia = appendGitLocalExclude(root, Array.from(new Set(localEntries)));
+      const localEntries = guideTracked ? [".specs/"] : [guideRel, ".specs/"];
+      excludedVia = appendGitLocalExclude(root, localEntries);
     }
   }
 
-  const files = [guideRel.replace(/\\/g, "/"), ".specs/"];
+  const files = [guideRel, ".specs/"];
+  const zeroPrNoise = Boolean(options.local && !guideTracked && excludedVia !== null);
   if (options.json) {
     process.stdout.write(
-      `${JSON.stringify({ command: "v2 init", ok: true, tool, local: Boolean(options.local), isDotnet, dryRun: Boolean(options.dryRun), files, excludedVia }, null, 2)}\n`,
+      `${JSON.stringify({ command: "v2 init", ok: true, tool, local: Boolean(options.local), guideTracked, zeroPrNoise, isDotnet, dryRun: Boolean(options.dryRun), files, excludedVia }, null, 2)}\n`,
     );
   } else {
     process.stdout.write(
-      `${options.dryRun ? "[dry-run] " : ""}spec-factory v2 initialized (tool: ${tool}${options.local ? ", local/git-excluded" : ""})\n`,
+      `${options.dryRun ? "[dry-run] " : ""}spec-factory v2 initialized (tool: ${tool}${options.local ? ", local" : ""})\n`,
     );
     for (const f of files) {
       process.stdout.write(`  [ensure] ${f}\n`);
     }
     if (options.local && !options.dryRun) {
-      process.stdout.write(
-        excludedVia
-          ? `  [exclude] Added to local git exclude (${path.relative(root, excludedVia) || excludedVia}) — 0 PR noise.\n`
-          : "  [warn] Not inside a git repo; skipped .git/info/exclude update.\n",
-      );
+      if (!excludedVia) {
+        process.stdout.write("  [warn] Not inside a git repo; skipped .git/info/exclude update.\n");
+      } else {
+        const relExclude = path.relative(root, excludedVia);
+        const locationLabel = relExclude.startsWith("..") ? `common git dir: ${excludedVia}` : relExclude || excludedVia;
+        process.stdout.write(`  [exclude] Updated ${locationLabel}\n`);
+        process.stdout.write(
+          guideTracked
+            ? `  [note] ${guideRel} is tracked by git — your diff will still show changes to it (.specs/ is excluded).\n`
+            : "  [ok] Untracked guide + .specs/ excluded locally.\n",
+        );
+      }
     }
   }
   return 0;
@@ -219,8 +308,36 @@ export function isLogicSourceFile(filePath: string): boolean {
   return LOGIC_EXT_REGEX.test(normalized);
 }
 
-export function getChangedFilesForVerify(projectRoot: string, baseRef = "origin/main"): string[] {
+export interface DiffCollectResult {
+  scope: V2Scope;
+  baseUsed?: string;
+  baseError?: string;
+  files: string[];
+}
+
+export function getChangedFilesForVerify(
+  projectRoot: string,
+  options: { scope?: V2Scope; base?: string } = {},
+): DiffCollectResult {
+  const scope = options.scope ?? (options.base ? "branch" : "working");
   const files = new Set<string>();
+
+  if (scope === "staged") {
+    const res = spawnCrossPlatform("git", ["diff", "--cached", "--name-only", "--no-renames"], {
+      cwd: projectRoot,
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    if (!res.error && res.status === 0) {
+      for (const line of (res.stdout || "").split(/\r?\n/)) {
+        const clean = line.trim().replace(/\\/g, "/");
+        if (clean) files.add(clean);
+      }
+    }
+    return { scope, files: Array.from(files).sort() };
+  }
+
+  // Always include working tree + untracked for 'working' and 'branch'
   const statusRes = spawnCrossPlatform("git", ["status", "--porcelain=v1", "-uall"], {
     cwd: projectRoot,
     encoding: "utf8",
@@ -238,26 +355,29 @@ export function getChangedFilesForVerify(projectRoot: string, baseRef = "origin/
     }
   }
 
-  let diffRes = spawnCrossPlatform("git", ["diff", "--name-only", "--no-renames", `${baseRef}...HEAD`], {
-    cwd: projectRoot,
-    encoding: "utf8",
-    timeout: 10_000,
-  });
-  if (diffRes.error || diffRes.status !== 0) {
-    diffRes = spawnCrossPlatform("git", ["diff", "--name-only", "--no-renames", "HEAD~1", "HEAD"], {
+  if (scope === "branch") {
+    const baseRef = options.base ?? "origin/main";
+    const diffRes = spawnCrossPlatform("git", ["diff", "--name-only", "--no-renames", `${baseRef}...HEAD`], {
       cwd: projectRoot,
       encoding: "utf8",
       timeout: 10_000,
     });
-  }
-  if (!diffRes.error && diffRes.status === 0) {
+    if (diffRes.error || diffRes.status !== 0) {
+      return {
+        scope,
+        baseUsed: baseRef,
+        baseError: `Base ref '${baseRef}' could not be diffed (no silent HEAD~1 fallback; pass a valid --base <ref>).`,
+        files: Array.from(files).sort(),
+      };
+    }
     for (const line of (diffRes.stdout || "").split(/\r?\n/)) {
       const clean = line.trim().replace(/\\/g, "/");
       if (clean) files.add(clean);
     }
+    return { scope, baseUsed: baseRef, files: Array.from(files).sort() };
   }
 
-  return Array.from(files).sort();
+  return { scope, files: Array.from(files).sort() };
 }
 
 function parseSpecMeta(content: string): { tier: "trivial" | "standard"; criteria: string[] } {
@@ -267,14 +387,54 @@ function parseSpecMeta(content: string): { tier: "trivial" | "standard"; criteri
     tier = "trivial";
   }
   const criteria: string[] = [];
-  const sectionMatch = /^##\s+Verifiable Criteria[^\r\n]*\r?\n([\s\S]*?)(?=^##\s|\s*$)/im.exec(content);
-  if (sectionMatch?.[1]) {
-    for (const line of sectionMatch[1].split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (trimmed.startsWith("-")) criteria.push(trimmed);
+  let inCriteria = false;
+  for (const rawLine of content.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (/^##\s+Verifiable Criteria\b/i.test(trimmed)) {
+      inCriteria = true;
+      continue;
+    }
+    if (inCriteria && /^##\s+/.test(trimmed)) {
+      break;
+    }
+    if (inCriteria && trimmed.startsWith("-")) {
+      criteria.push(trimmed);
     }
   }
   return { tier, criteria };
+}
+
+interface StoredSpecStatus {
+  status: "PASSED" | "FAILED" | "UNVERIFIED";
+  cmdExitCode: number | null;
+  scope: V2Scope;
+  updatedAt: string;
+}
+
+function readStatusStore(projectRoot: string): Record<string, StoredSpecStatus> {
+  const storePath = resolveGitPath(projectRoot, "spec-factory-status.json");
+  if (!storePath || !existsSync(storePath)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(storePath, "utf8")) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, StoredSpecStatus>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSpecStatus(projectRoot: string, slug: string, entry: StoredSpecStatus): void {
+  const storePath = resolveGitPath(projectRoot, "spec-factory-status.json");
+  if (!storePath) return;
+  try {
+    const store = readStatusStore(projectRoot);
+    store[slug] = entry;
+    mkdirSync(path.dirname(storePath), { recursive: true });
+    writeFileSync(storePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+  } catch {
+    // Non-fatal: status cache lives inside .git/
+  }
 }
 
 function runNativeNpmAudit(projectRoot: string): GateCheckResult {
@@ -307,7 +467,9 @@ function runNativeNpmAudit(projectRoot: string): GateCheckResult {
 export interface V2VerifyOptions {
   slug?: string;
   cmd?: string;
+  scope?: string;
   base?: string;
+  strict?: boolean;
   audit?: boolean;
   prSummary?: boolean;
   json?: boolean;
@@ -315,9 +477,15 @@ export interface V2VerifyOptions {
   changedFiles?: string[];
 }
 
+export type EvidenceStatus = "verified" | "unverified" | "missing" | "not-needed";
+
 export interface V2VerifyResult {
   ok: boolean;
+  scope: V2Scope;
+  baseUsed?: string;
   tier: "trivial" | "standard";
+  evidenceStatus: EvidenceStatus;
+  cmdExitCode: number | null;
   changedFiles: string[];
   logicFiles: string[];
   testFiles: string[];
@@ -329,7 +497,25 @@ export interface V2VerifyResult {
 export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult {
   const root = path.resolve(options.targetDir ?? process.cwd());
   const checks: GateCheckResult[] = [];
-  const changedFiles = options.changedFiles ?? getChangedFilesForVerify(root, options.base ?? "origin/main");
+  const requestedScope = options.scope ? parseV2Scope(options.scope) : options.base ? "branch" : "working";
+
+  let changedFiles: string[];
+  let scope: V2Scope = requestedScope;
+  let baseUsed: string | undefined = options.base;
+  if (options.changedFiles !== undefined) {
+    changedFiles = options.changedFiles;
+  } else {
+    const diff = getChangedFilesForVerify(root, {
+      scope: requestedScope,
+      ...(options.base !== undefined ? { base: options.base } : {}),
+    });
+    scope = diff.scope;
+    baseUsed = diff.baseUsed;
+    changedFiles = diff.files;
+    if (diff.baseError) {
+      checks.push({ name: "diff-base", passed: false, detail: diff.baseError });
+    }
+  }
 
   let tier: "trivial" | "standard" = "standard";
   let criteria: string[] = [];
@@ -361,35 +547,53 @@ export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult 
   }
 
   let cmdPassed = false;
+  let cmdExitCode: number | null = null;
   if (options.cmd) {
-    const parsed = tokenizeVerifyCommand(options.cmd);
+    const parsed = tokenizeSafeCommand(options.cmd);
     if (!parsed) {
-      throw new Error(`Unsafe or invalid --cmd '${options.cmd}' (shell metacharacters and quotes are not allowed).`);
+      throw new Error(`Unsafe or invalid --cmd '${options.cmd}' (shell metacharacters or unclosed quotes are not allowed).`);
     }
     const proc = spawnCrossPlatform(parsed.bin, parsed.args, { cwd: root, encoding: "utf8", timeout: 120_000 });
+    cmdExitCode = proc.status;
     cmdPassed = !proc.error && proc.status === 0;
     checks.push(
       cmdPassed
-        ? { name: "verify-cmd", passed: true, detail: `Passed: ${options.cmd}` }
+        ? { name: "verify-cmd", passed: true, detail: `Passed (exit 0): ${options.cmd}` }
         : { name: "verify-cmd", passed: false, detail: `Failed (exit ${proc.status ?? "err"}): ${options.cmd}` },
     );
   }
 
+  let evidenceStatus: EvidenceStatus = "not-needed";
   if (logicFiles.length > 0) {
-    const hasEvidence = testFiles.length > 0 || cmdPassed;
-    checks.push(
-      hasEvidence
-        ? {
-            name: "logic-evidence",
-            passed: true,
-            detail: `${logicFiles.length} logic file(s) backed by ${testFiles.length} test file(s)${cmdPassed ? " + passing --cmd" : ""}`,
-          }
-        : {
-            name: "logic-evidence",
-            passed: false,
-            detail: `${logicFiles.length} logic file(s) changed with 0 test files touched and no passing --cmd (${logicFiles.slice(0, 5).join(", ")})`,
-          },
-    );
+    if (cmdPassed) {
+      evidenceStatus = "verified";
+      checks.push({
+        name: "logic-evidence",
+        passed: true,
+        detail: `VERIFIED: ${logicFiles.length} logic file(s) backed by passing --cmd (exit 0) and ${testFiles.length} test file(s)`,
+      });
+    } else if (testFiles.length > 0 && !options.strict) {
+      evidenceStatus = "unverified";
+      checks.push({
+        name: "logic-evidence",
+        passed: true,
+        detail: `UNVERIFIED: ${logicFiles.length} logic file(s) + ${testFiles.length} test file(s) in diff, but no --cmd was executed (pass --cmd or --strict)`,
+      });
+    } else if (testFiles.length > 0 && options.strict) {
+      evidenceStatus = "unverified";
+      checks.push({
+        name: "logic-evidence",
+        passed: false,
+        detail: `UNVERIFIED (--strict): ${testFiles.length} test file(s) changed, but no passing --cmd was executed`,
+      });
+    } else {
+      evidenceStatus = "missing";
+      checks.push({
+        name: "logic-evidence",
+        passed: false,
+        detail: `${logicFiles.length} logic file(s) changed with 0 test files touched and no passing --cmd (${logicFiles.slice(0, 5).join(", ")})`,
+      });
+    }
   } else {
     checks.push({ name: "logic-evidence", passed: true, detail: "No logic source files changed" });
   }
@@ -404,12 +608,40 @@ export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult 
   }
 
   const ok = checks.every((c) => c.passed);
-  const result: V2VerifyResult = { ok, tier, changedFiles, logicFiles, testFiles, checks, criteria };
+  if (options.slug && options.changedFiles === undefined) {
+    const storedStatus: StoredSpecStatus["status"] = !ok
+      ? "FAILED"
+      : evidenceStatus === "unverified"
+        ? "UNVERIFIED"
+        : "PASSED";
+    writeSpecStatus(root, options.slug, {
+      status: storedStatus,
+      cmdExitCode,
+      scope,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  const result: V2VerifyResult = {
+    ok,
+    scope,
+    ...(baseUsed ? { baseUsed } : {}),
+    tier,
+    evidenceStatus,
+    cmdExitCode,
+    changedFiles,
+    logicFiles,
+    testFiles,
+    checks,
+    criteria,
+  };
   if (options.prSummary) {
+    const scopeLabel = scope === "branch" ? `branch vs ${baseUsed ?? "origin/main"}` : scope;
+    const headline = !ok ? "FAILED" : evidenceStatus === "unverified" ? "PASSED (UNVERIFIED)" : "PASSED";
     const lines = [
-      `## spec-factory verify: ${ok ? "PASSED" : "FAILED"}`,
+      `## spec-factory verify: ${headline}`,
       "",
-      `- **Files changed:** ${changedFiles.length} (${logicFiles.length} logic, ${testFiles.length} test)`,
+      `- **Scope:** \`${scopeLabel}\` · **Files changed:** ${changedFiles.length} (${logicFiles.length} logic, ${testFiles.length} test) · **Evidence:** \`${evidenceStatus}\``,
       ...checks.map((c) => `- [${c.passed ? "x" : " "}] **${c.name}**: ${c.detail}`),
     ];
     if (criteria.length > 0) {
@@ -427,12 +659,61 @@ export function runV2Verify(options: V2VerifyOptions = {}): number {
   } else if (options.prSummary && result.prSummary) {
     process.stdout.write(result.prSummary);
   } else {
+    const scopeLabel = result.scope === "branch" ? `branch vs ${result.baseUsed ?? "origin/main"}` : result.scope;
+    const headline = !result.ok
+      ? "FAILED"
+      : result.evidenceStatus === "unverified"
+        ? "PASSED (UNVERIFIED)"
+        : "PASSED";
     process.stdout.write(
-      `spec-factory v2 verify ${result.ok ? "PASSED" : "FAILED"} (${result.checks.length} checks, ${result.changedFiles.length} changed file(s))\n`,
+      `spec-factory v2 verify ${headline} [scope: ${scopeLabel}] (${result.checks.length} checks, ${result.changedFiles.length} changed file(s))\n`,
     );
     for (const c of result.checks) {
       process.stdout.write(`  [${c.passed ? "OK" : "FAIL"}] ${c.name}: ${c.detail}\n`);
     }
   }
   return result.ok ? 0 : 1;
+}
+
+export function runV2List(options: { targetDir?: string; json?: boolean } = {}): number {
+  const root = path.resolve(options.targetDir ?? process.cwd());
+  const specsDir = path.join(root, ".specs");
+  if (!existsSync(specsDir)) {
+    if (options.json) {
+      process.stdout.write(`${JSON.stringify({ command: "v2 list", specs: [] }, null, 2)}\n`);
+    } else {
+      process.stdout.write("No .specs/ directory found.\n");
+    }
+    return 0;
+  }
+  const store = readStatusStore(root);
+  const specs = readdirSync(specsDir)
+    .filter((f) => f.endsWith(".md"))
+    .sort()
+    .map((file) => {
+      const slug = file.replace(/\.md$/, "");
+      const meta = parseSpecMeta(readFileSync(path.join(specsDir, file), "utf8"));
+      const last = store[slug];
+      return {
+        slug,
+        tier: meta.tier,
+        status: last?.status ?? "not-run",
+        cmdExitCode: last?.cmdExitCode ?? null,
+        scope: last?.scope ?? null,
+        updatedAt: last?.updatedAt ?? null,
+      };
+    });
+
+  if (options.json) {
+    process.stdout.write(`${JSON.stringify({ command: "v2 list", specs }, null, 2)}\n`);
+  } else if (specs.length === 0) {
+    process.stdout.write("No open specs in .specs/.\n");
+  } else {
+    process.stdout.write(`Open specs (${specs.length}):\n`);
+    for (const s of specs) {
+      const exitNote = s.cmdExitCode !== null ? ` (cmd exit ${s.cmdExitCode})` : "";
+      process.stdout.write(`  - ${s.slug.padEnd(20)} [${s.tier}] ${s.status}${exitNote}\n`);
+    }
+  }
+  return 0;
 }

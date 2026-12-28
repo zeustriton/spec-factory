@@ -13,7 +13,7 @@ import { runInit } from "./commands/init.js";
 import { runNewChange } from "./commands/new-change.js";
 import { runSync } from "./commands/sync.js";
 import { runUx } from "./commands/ux.js";
-import { runV2Init, runV2New, runV2Verify } from "./commands/v2.js";
+import { runV2Init, runV2List, runV2New, runV2Verify } from "./commands/v2.js";
 import { runValidate } from "./commands/validate.js";
 
 function readPackageVersion(): string {
@@ -252,12 +252,13 @@ const v2Cmd = program
 
 v2Cmd
   .command("init")
-  .description("Create 1 concise guide file + .specs/ (use --local for 0 git/PR noise)")
+  .description("Create 1 concise guide file + .specs/ (use --local for untracked git exclude)")
   .option("--tool <tool>", "Target guide file: agents, claude, or cursor", "agents")
-  .option("--local", "Add generated paths to .git/info/exclude (zero team PR noise)", false)
+  .option("--local", "Add untracked paths to .git/info/exclude (refuses tracked files without --force)", false)
+  .option("--force", "Overwrite tracked guide file or existing managed block", false)
   .option("--dry-run", "Preview without writing files", false)
   .option("--json", "Output JSON result", false)
-  .action((opts: { tool: string; local: boolean; dryRun: boolean; json: boolean }) => {
+  .action((opts: { tool: string; local: boolean; force: boolean; dryRun: boolean; json: boolean }) => {
     try {
       process.exitCode = runV2Init(opts);
     } catch (err) {
@@ -285,23 +286,35 @@ v2Cmd
 
 v2Cmd
   .command("verify")
-  .description("Verify real git diff, test evidence, and native stack scans (no markdown QA theater)")
+  .description("Verify real git diff, executable test evidence, and native stack scans")
   .argument("[slug]", "Optional .specs/<slug>.md name")
-  .option("--cmd <cmd>", "Optional verification command executed with shell: false")
-  .option("--base <ref>", "Base git ref for diff comparison", "origin/main")
+  .option("--cmd <cmd>", "Verification command executed with shell: false (supports quoted args)")
+  .option("--scope <scope>", "Diff scope: working (default), staged, or branch")
+  .option("--base <ref>", "Base git ref when using --scope branch (no silent HEAD~1 fallback)")
+  .option("--strict", "Require a passing --cmd when logic files change (fail on unverified test-only diff)", false)
   .option("--no-audit", "Skip native dependency scans (npm audit / dotnet-vuln)")
   .option("--pr-summary", "Output Markdown PR summary", false)
   .option("--json", "Output JSON result", false)
   .action(
     (
       slug: string | undefined,
-      opts: { cmd?: string; base: string; audit: boolean; prSummary: boolean; json: boolean },
+      opts: {
+        cmd?: string;
+        scope?: string;
+        base?: string;
+        strict: boolean;
+        audit: boolean;
+        prSummary: boolean;
+        json: boolean;
+      },
     ) => {
       try {
         process.exitCode = runV2Verify({
           ...(slug !== undefined ? { slug } : {}),
           ...(opts.cmd !== undefined ? { cmd: opts.cmd } : {}),
-          base: opts.base,
+          ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
+          ...(opts.base !== undefined ? { base: opts.base } : {}),
+          strict: opts.strict,
           audit: opts.audit,
           prSummary: opts.prSummary,
           json: opts.json,
@@ -312,5 +325,18 @@ v2Cmd
       }
     },
   );
+
+v2Cmd
+  .command("list")
+  .description("List open .specs/*.md files and their last recorded verify status")
+  .option("--json", "Output JSON result", false)
+  .action((opts: { json: boolean }) => {
+    try {
+      process.exitCode = runV2List(opts);
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
+  });
 
 program.parse(process.argv);

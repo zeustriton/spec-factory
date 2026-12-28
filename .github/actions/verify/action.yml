@@ -30,7 +30,7 @@ runs:
         SF_BASE: ${{ inputs.base }}
         SF_NO_AUDIT: ${{ inputs.no-audit }}
       run: |
-        ARGS=(v2 verify --base "$SF_BASE" --pr-summary)
+        ARGS=(v2 verify --scope branch --base "$SF_BASE" --strict --pr-summary)
         if [ -n "$SF_SLUG" ]; then ARGS+=("$SF_SLUG"); fi
         if [ -n "$SF_CMD" ]; then ARGS+=(--cmd "$SF_CMD"); fi
         if [ "$SF_NO_AUDIT" = "true" ]; then ARGS+=(--no-audit); fi
