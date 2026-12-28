@@ -1,5 +1,5 @@
 import type { PlannedFile } from "../fs/writer.js";
-import { renderManagedGuide, renderRoleSkill, renderWorkflowSkill, selectWorkflows } from "./render.js";
+import { detectDotnetProject, renderManagedGuide, renderRoleSkill, renderWorkflowSkill, selectWorkflows } from "./render.js";
 import type { ToolAdapter } from "./types.js";
 
 export const codexAdapter: ToolAdapter = {
@@ -7,7 +7,7 @@ export const codexAdapter: ToolAdapter = {
   displayName: "OpenAI Codex",
   skillsDir: ".agents/skills",
   legacyDirs: [".codex/skills"],
-  generate({ core, mode }): PlannedFile[] {
+  generate({ core, mode, targetDir }): PlannedFile[] {
     const files: PlannedFile[] = [];
 
     for (const role of core.roles) {
@@ -28,7 +28,7 @@ export const codexAdapter: ToolAdapter = {
 
     files.push({
       relativePath: "AGENTS.md",
-      content: renderManagedGuide(core, mode),
+      content: renderManagedGuide(core, mode, { isDotnet: detectDotnetProject(targetDir) }),
       kind: "managed-block",
     });
 

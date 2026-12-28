@@ -1,5 +1,48 @@
+import { readdirSync, statSync } from "node:fs";
+import path from "node:path";
 import type { FactoryMode, LoadedCore, LoadedRole, LoadedWorkflow } from "../core/schemas.js";
 import type { PlannedFile } from "../fs/writer.js";
+
+const DOTNET_IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "bin", "obj", ".spec-factory"]);
+const DOTNET_FILE_REGEX = /\.(sln|slnx|csproj)$/i;
+
+export function detectDotnetProject(targetDir?: string, maxDepth = 2): boolean {
+  if (!targetDir) return false;
+  const root = path.resolve(targetDir);
+
+  function scan(dir: string, depth: number): boolean {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+
+    for (const entry of entries) {
+      if (entry.isFile() && DOTNET_FILE_REGEX.test(entry.name)) {
+        return true;
+      }
+    }
+
+    if (depth >= maxDepth) return false;
+
+    for (const entry of entries) {
+      if (!entry.isDirectory() || DOTNET_IGNORED_DIRS.has(entry.name)) continue;
+      const childPath = path.join(dir, entry.name);
+      try {
+        if (statSync(childPath).isDirectory() && scan(childPath, depth + 1)) {
+          return true;
+        }
+      } catch {
+        // Ignore unreadable directories
+      }
+    }
+
+    return false;
+  }
+
+  return scan(root, 0);
+}
 
 export function selectWorkflows(core: LoadedCore, mode: FactoryMode): LoadedWorkflow[] {
   if (mode === "hybrid") return core.workflows;
@@ -62,13 +105,17 @@ export function renderAgentFile(role: LoadedRole): string {
   ].join("\n");
 }
 
-export function renderManagedGuide(core: LoadedCore, mode: FactoryMode): string {
+export function renderManagedGuide(
+  core: LoadedCore,
+  mode: FactoryMode,
+  options: { isDotnet?: boolean } = {},
+): string {
   const workflowIds = selectWorkflows(core, mode)
     .map((wf) => `\`sf-${wf.frontmatter.id}\``)
     .join(", ");
   const roleIds = core.roles.map((r) => `\`sf-${r.frontmatter.id}\``).join(", ");
 
-  return [
+  const lines = [
     "## Spec Factory (Token-Efficient, Security-First)",
     "",
     `Mode: \`${mode}\` | Workflows: ${workflowIds} | Roles: ${roleIds}`,
@@ -76,10 +123,22 @@ export function renderManagedGuide(core: LoadedCore, mode: FactoryMode): string 
     "### Non-Negotiable Rules",
     "- **Plan before build:** `specs/<id>/` (greenfield) or `changes/<id>/` (brownfield / `skip_specs: true`).",
     "- **Author != Reviewer:** `sf-builder` hands off via `handoff.md` to a **fresh `sf-verifier-qa` session**.",
-    "- **Evidence gate:** run `spec-factory check-gate <dir>` (enforces contracts, no placeholders, QA `PASS`, `APPROVED`, `npm audit`).",
+    "- **Evidence gate:** run `spec-factory check-gate <dir>` (enforces contracts, no placeholders, QA `PASS`, `APPROVED`, `npm audit` / `osv-scanner`).",
     "- **Security-First:** OWASP Top 10:2025 + LLM v2.0 + ASVS v5.0; scan changed files with `gitleaks` / `semgrep`.",
-    "- **Save tokens:** use `codebase-memory-mcp` before broad greps/full reads; load `.spec-factory/templates/` on demand (`.NET`: read `codebase-memory-guide.md`).",
-  ].join("\n");
+    "- **Save tokens:** use `codebase-memory-mcp` before broad greps/full reads; load `.spec-factory/templates/` on demand.",
+  ];
+
+  if (options.isDotnet) {
+    lines.push(
+      "",
+      "### .NET / C# Detected (`codebase-memory-mcp` Caveats)",
+      "- **No Roslyn semantics:** pair with `dotnet build` or a Roslyn MCP/LSP for LINQ, `reflection`, `dynamic`, source generators, and NuGet DLL types.",
+      "- **Large C# files:** prefer bounded `rg -n` over letting `search_code` hit ~120s timeouts.",
+      "- **Memory / Windows:** recycle long MCP sessions and check for orphaned `codebase-memory-mcp.exe` processes. Full note: `.spec-factory/templates/codebase-memory-guide.md`.",
+    );
+  }
+
+  return lines.join("\n");
 }
 
 export function renderSecurityHookFiles(): PlannedFile[] {

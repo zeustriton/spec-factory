@@ -4,10 +4,11 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-0EA5E9?style=flat-square"/></a>
+  <img alt="Version: 0.6.0" src="https://img.shields.io/badge/version-0.6.0-6366F1?style=flat-square"/>
   <img alt="Node >=20" src="https://img.shields.io/badge/Node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white"/>
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white"/>
   <img alt="OWASP Top 10:2025" src="https://img.shields.io/badge/OWASP-Top%2010%3A2025%20%2B%20LLM%20v2.0-10B981?style=flat-square&logo=owasp&logoColor=white"/>
-  <img alt="Tests: 21 passing" src="https://img.shields.io/badge/tests-21%20passing-10B981?style=flat-square"/>
+  <img alt="Tests: 48 passing" src="https://img.shields.io/badge/tests-48%20passing-10B981?style=flat-square"/>
   <img alt="Zero secrets" src="https://img.shields.io/badge/gitleaks-0%20leaks-059669?style=flat-square"/>
 </p>
 
@@ -15,21 +16,23 @@
   <strong>English</strong> ·
   <a href="./docs/es/README.md">Español</a> ·
   <a href="./docs/es/getting-started.md">Guía Rápida (ES)</a> ·
-  <a href="./docs/comparison.md">Comparison</a>
+  <a href="./docs/comparison.md">Comparison</a> ·
+  <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
 ---
 
 ### Stop letting AI coding agents turn unstated assumptions into unreviewed code.
 
-**`spec-factory`** gives you a **hybrid, security-first, low-friction software factory** powered by **one source of truth (`core/`)** that syncs cleanly into **Claude Code, OpenCode, Codex, Orca, and Cursor**.
+**`spec-factory`** gives you a **hybrid, security-first, token-efficient software factory** powered by **one source of truth (`core/`)** that syncs cleanly into **Claude Code, OpenCode, Codex, Orca, and Cursor** — and orchestrates **GitHub Spec Kit**, **OpenSpec**, and **BMAD-METHOD**.
 
 ```text
 → hybrid, not greenfield-only       (full specs + OpenSpec-style delta specs)
 → 5 sharp roles, not 50 personas    (no context bloat or heavy ceremony)
 → Author != Reviewer, enforced      (fresh QA session required before release)
-→ OWASP-first, not bolted on later  (Top 10:2025 + LLM v2.0 + ASVS v5.0 built in)
-→ one runtime (Node >= 20)          (no Python + Docker + daemon setup)
+→ OWASP-first, mechanically gated   (check-gate + gitleaks + semgrep + osv-scanner)
+→ token-efficient by default        (10-line managed guide + codebase-memory-mcp)
+→ stack-aware (.NET / C# detection) (inline Roslyn/timeout/RAM caveats only in .NET repos)
 ```
 
 <p align="center">
@@ -41,7 +44,7 @@
 ## See it in action
 
 ```console
-$ npx spec-factory init --tools all --mode hybrid
+$ npx spec-factory init --tools all --mode hybrid --with-hooks
 
 spec-factory initialized (hybrid) for tools: claude, opencode, codex, cursor, orca
   [create] .claude/skills/sf-builder/SKILL.md
@@ -50,55 +53,66 @@ spec-factory initialized (hybrid) for tools: claude, opencode, codex, cursor, or
   [create] .cursor/rules/spec-factory.mdc
   [create] .orca/playbooks/worktree-handoff.md
   [create] .spec-factory/templates/security-checklist.md
+  [create] .spec-factory/templates/codebase-memory-guide.md
+  [create] .pre-commit-config.yaml
+  [create] .gitleaks.toml
+  [create] .semgrepignore
   [create] AGENTS.md
   [create] CLAUDE.md
 
-$ npx spec-factory validate
-Validation passed: 5 roles, 2 workflows, 10 templates.
+$ npx spec-factory check-gate changes/my-change
+Gate PASSED for changes/my-change (12 checks)
+  [OK] spec-artifact      Found delta-spec.md
+  [OK] spec-contract      ADDED/MODIFIED/REMOVED section(s)
+  [OK] qa-verdict         PASS
+  [OK] qa-independence    Independent Reviewer Session recorded
+  [OK] security-verdict   APPROVED
+  [OK] no-placeholders    No unfilled template placeholders found
+  [OK] npm-audit          0 high/critical runtime vulnerabilities
+  [OK] osv-scanner        0 known vulnerabilities (multi-ecosystem OSV)
 
 $ npx spec-factory doctor
-  [OK] node       v26.5.0
-  [OK] git        git version 2.39.1
-  [OK] claude     2.1.353 (Claude Code)
-  [OK] opencode   opencode v2.6.7
-  [OK] orca       1.4.324
-  [OK] gitleaks   8.30.1
+  [OK] specify              1.2.0
+  [OK] codebase-memory-mcp  0.12.1
+  [OK] gitleaks             8.30.1
+  [OK] semgrep              1.181.0
+  [OK] osv-scanner          2.7.0
+  [OK] trivy                0.76.1
 ```
 
 ---
 
-## Why teams switch to `spec-factory`
+## Token Efficiency & Stack-Aware Rules
 
-| The Pain Today | How `spec-factory` Solves It |
-| :--- | :--- |
-| Heavy multi-module frameworks feel like waterfall | **5 essential roles**, Fast Lane for small tasks, and `skip_specs: true` for pure refactors/docs |
-| Specs work only for brand-new repos | **Hybrid workflows:** full `specs/<id>/` for greenfield **and** `ADDED/MODIFIED/REMOVED` delta specs for brownfield |
-| The same AI session writes and approves its own bugs | Schema-enforced **`can_approve_own_work: false`** + `handoff.md` into a **fresh `verifier-qa` session** |
-| Security is forgotten until after shipping | Built-in **OWASP Top 10:2025**, **LLM Top 10 v2.0**, **ASVS v5.0**, `gitleaks`, and `semgrep` gates |
-| Updating templates wipes out your custom rules | **SHA-256 manifest fingerprints** + idempotent `AGENTS.md` / `CLAUDE.md` managed blocks |
+Prompt rules in `AGENTS.md` / `CLAUDE.md` are re-sent on **every turn**. `spec-factory` avoids bloating context while still protecting you from blind spots:
+
+- **Universal rules stay ultra-compact** (10 lines) and point agents to query **`codebase-memory-mcp`** before broad greps or full-file reads.
+- **Mechanical gates over hope:** `check-gate`, `.pre-commit-config.yaml`, `gitleaks`, `semgrep`, `npm audit`, and `osv-scanner` block bad releases even if an agent skips reading a doc.
+- **Automatic `.NET / C#` detection:** when `spec-factory init` detects `*.sln`, `*.slnx`, or `*.csproj`, it appends a concise 4-line inline warning about `codebase-memory-mcp`'s 3 documented `.NET` limitations (no Roslyn semantics, `search_code` timeouts on large C# files, memory growth / Windows orphaned processes) with **`dotnet build` / Roslyn** fallbacks. Non-.NET repos pay **zero extra tokens**.
 
 ---
 
 ## Quick Start
 
 ```bash
-# Install all 5 tool adapters in hybrid mode
-npx spec-factory init --tools all --mode hybrid
+# Install all 5 tool adapters + pre-commit security hooks
+npx spec-factory init --tools all --mode hybrid --with-hooks
 
-# Or choose only the tools you use
-npx spec-factory init --tools claude,opencode,codex,cursor,orca --mode hybrid
+# Scaffold a new brownfield change directory
+npx spec-factory new-change add-rate-limit
 
-# Preview safely before writing a single file
-npx spec-factory init --tools all --dry-run
+# Verify contracts, independent QA, OWASP checklist, placeholders, npm audit & osv-scanner
+npx spec-factory check-gate changes/add-rate-limit
 
-# Validate schemas and detect drift
-npx spec-factory validate
-
-# Sync updates without overwriting your local edits
-npx spec-factory sync --dry-run
-
-# Check your local AI & security toolchain
+# Inspect upstream engines (specify, openspec, bmad-method), MCP servers & scanners
 npx spec-factory doctor
+
+# Preview or apply upstream SDD engine installs (opt-in only)
+npx spec-factory bootstrap
+npx spec-factory bootstrap --apply
+
+# Delegate directly to an installed upstream engine
+npx spec-factory delegate specify -- --version
 ```
 
 ---
@@ -107,13 +121,13 @@ npx spec-factory doctor
 
 | Tool | Generated Artifacts | Highlights |
 | :--- | :--- | :--- |
-| **Claude Code** (`claude`) | `.claude/skills/sf-*/SKILL.md`, `.claude/agents/sf-*.md`, `CLAUDE.md` | Managed block preserves existing rules |
+| **Claude Code** (`claude`) | `.claude/skills/sf-*/SKILL.md`, `.claude/agents/sf-*.md`, `CLAUDE.md` | Compact managed block + auto `.NET` detection |
 | **OpenCode** (`opencode`) | `.opencode/skills/sf-*/SKILL.md`, `.opencode/agents/sf-*.md`, `AGENTS.md` | Native Agent Skills layout |
 | **OpenAI Codex** (`codex`) | `.agents/skills/sf-*/SKILL.md`, `AGENTS.md` | Uses current `.agents/skills`; warns on legacy `.codex/skills` |
 | **Cursor** (`cursor`) | `.cursor/skills/sf-*/SKILL.md`, `.cursor/rules/spec-factory.mdc` | Always-apply rule + reload hint |
 | **Orca** (`orca`) | `.orca/playbooks/worktree-handoff.md`, `AGENTS.md` | Parallel git worktree & fresh-session handoffs |
 
-Shared templates live once under `.spec-factory/templates/`: `constitution.md`, `spec.md`, `delta-spec.md`, `plan.md`, `adr.md`, `tasks.md`, `qa-report.md`, `handoff.md`, `security-checklist.md`, and `perf-thresholds.md` (`grafana/k6`).
+Shared templates live once under `.spec-factory/templates/`: `constitution.md`, `spec.md`, `delta-spec.md`, `plan.md`, `adr.md`, `tasks.md`, `qa-report.md`, `handoff.md`, `security-checklist.md`, `perf-thresholds.md` (`grafana/k6`), and `codebase-memory-guide.md`.
 
 ---
 
@@ -121,34 +135,41 @@ Shared templates live once under `.spec-factory/templates/`: `constitution.md`, 
 
 | Command | Flags | Exit Codes |
 | :--- | :--- | :--- |
-| `init` | `--tools <list\|all>`, `--mode <hybrid\|greenfield\|brownfield>`, `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
+| `init` | `--tools <list\|all>`, `--mode <hybrid\|greenfield\|brownfield>`, `--with-hooks`, `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
 | `sync` | `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
 | `validate` | `--core-dir <path>`, `--json` | `0` valid · `1` invalid or drift |
 | `doctor` | `--json` | `0` ok · `1` Node `<20` |
-
----
-
-## Built on Proven Open-Source Standards
-
-<details>
-<summary><strong>See all 15 audited reference projects</strong></summary>
-
-- **Methodology & Multi-Agent:** `bmad-code-org/BMAD-METHOD` (v7), `Fission-AI/OpenSpec` (v2.4.2), `github/spec-kit` (1.5.2.dev0), `msitarzewski/agency-agents`, `gastownhall/gastown`
-- **Security (OWASP):** `OWASP/Top10` (2025), `OWASP` LLM Top 10 (v2.0), `OWASP/ASVS` (v5.0), `OWASP/CheatSheetSeries`
-- **Engineering & Quality:** `adr/madr`, `donnemartin/system-design-primer`, `labs42io/clean-code-typescript`, `goldbergyoni/javascript-testing-best-practices`, `grafana/k6`, `gitleaks/gitleaks`, `semgrep/semgrep`
-
-Read the honest side-by-side matrix in **[`docs/comparison.md`](./docs/comparison.md)**.
-
-</details>
+| `bootstrap` | `--apply`, `--json` | `0` ok · `1` error |
+| `delegate` | `<specify\|openspec\|bmad-method> [args...]` | forwarded exit code |
+| `new-change` | `<slug>`, `--skip-specs`, `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
+| `check-gate` | `<path>`, `--no-audit`, `--json` | `0` pass · `1` fail |
 
 ---
 
 ## Roadmap
 
 - [x] **v0.1** — Core schema, 5 roles, hybrid workflows, 10 templates, 5 adapters, `init`/`sync`/`validate`/`doctor`, 21 tests, bilingual docs
-- [ ] **v0.2** — Real-world dogfooding case study & GitHub Actions CI (`gitleaks` + `semgrep` + tests, SHA-pinned)
-- [ ] **v0.3** — Interactive `init` wizard & `change` scaffolding command (`spec-factory new-change`)
+- [x] **v0.2** — Real-world dogfooding, `new-change`, mechanical `check-gate`, SHA-pinned GitHub Actions CI
+- [x] **v0.3** — Evidence-based gates (`spec-contract`, `no-placeholders`, live `npm audit`, `qa-independence`), `zod@^4.6.7`
+- [x] **v0.4** — Upstream orchestrator (`bootstrap`, `delegate`, grouped `doctor`) + `codebase-memory-mcp` detection
+- [x] **v0.5 / v0.5.1** — `--with-hooks` (`gitleaks` + `semgrep`), `semgrep-mcp`, `osv-scanner`, `trivy`, token-efficient guide & `.NET` caveats
+- [x] **v0.6** — Auto `.NET / C#` detection across all 5 adapters, multi-ecosystem `osv-scanner` gate, aligned `0.6.0` release & `CHANGELOG.md`
 - [ ] **v1.0** — Public npm release (`npx spec-factory`)
+
+---
+
+## Built on Proven Open-Source Standards
+
+<details>
+<summary><strong>See audited reference projects</strong></summary>
+
+- **Methodology & Multi-Agent:** `bmad-code-org/BMAD-METHOD` (v7), `Fission-AI/OpenSpec` (v2.4.2), `github/spec-kit` (1.5.2.dev0), `msitarzewski/agency-agents`, `gastownhall/gastown`
+- **Security (OWASP):** `OWASP/Top10` (2025), `OWASP` LLM Top 10 (v2.0), `OWASP/ASVS` (v5.0), `OWASP/API-Security`, `OWASP/AISVS`, `OWASP/CheatSheetSeries`
+- **Engineering, Memory & Scanners:** `adr/madr`, `donnemartin/system-design-primer`, `labs42io/clean-code-typescript`, `goldbergyoni/javascript-testing-best-practices`, `grafana/k6`, `DeusData/codebase-memory-mcp`, `gitleaks/gitleaks`, `semgrep/semgrep`, `semgrep/mcp`, `google/osv-scanner`, `aquasecurity/trivy`
+
+Read the side-by-side matrix in **[`docs/comparison.md`](./docs/comparison.md)**.
+
+</details>
 
 ---
 

@@ -1,5 +1,5 @@
 import type { PlannedFile } from "../fs/writer.js";
-import { renderManagedGuide, renderRoleSkill, renderWorkflowSkill, selectWorkflows } from "./render.js";
+import { detectDotnetProject, renderManagedGuide, renderRoleSkill, renderWorkflowSkill, selectWorkflows } from "./render.js";
 import type { ToolAdapter } from "./types.js";
 
 export const cursorAdapter: ToolAdapter = {
@@ -7,7 +7,7 @@ export const cursorAdapter: ToolAdapter = {
   displayName: "Cursor",
   skillsDir: ".cursor/skills",
   requiresIdeReload: true,
-  generate({ core, mode }): PlannedFile[] {
+  generate({ core, mode, targetDir }): PlannedFile[] {
     const files: PlannedFile[] = [];
 
     for (const role of core.roles) {
@@ -32,7 +32,7 @@ export const cursorAdapter: ToolAdapter = {
       "alwaysApply: true",
       "---",
       "",
-      renderManagedGuide(core, mode),
+      renderManagedGuide(core, mode, { isDotnet: detectDotnetProject(targetDir) }),
       "",
     ].join("\n");
 

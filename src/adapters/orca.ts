@@ -1,11 +1,11 @@
 import type { PlannedFile } from "../fs/writer.js";
-import { renderManagedGuide } from "./render.js";
+import { detectDotnetProject, renderManagedGuide } from "./render.js";
 import type { ToolAdapter } from "./types.js";
 
 export const orcaAdapter: ToolAdapter = {
   id: "orca",
   displayName: "Orca",
-  generate({ core, mode }): PlannedFile[] {
+  generate({ core, mode, targetDir }): PlannedFile[] {
     const playbook = [
       "# Orca Worktree & Parallel Agent Handoff Playbook",
       "",
@@ -34,7 +34,7 @@ export const orcaAdapter: ToolAdapter = {
       },
       {
         relativePath: "AGENTS.md",
-        content: renderManagedGuide(core, mode),
+        content: renderManagedGuide(core, mode, { isDotnet: detectDotnetProject(targetDir) }),
         kind: "managed-block",
       },
     ];

@@ -24,7 +24,7 @@ export interface CheckGateOptions {
 
 const VERDICT_PASS_REGEX = /\*\*Verdict\*\*:\s*`?PASS`?\b|^Verdict:\s*`?PASS`?\b/im;
 const VERDICT_APPROVED_REGEX = /\*\*Verdict\*\*:\s*`?APPROVED`?\b|^Verdict:\s*`?APPROVED`?\b/im;
-const REVIEWER_SESSION_REGEX = /\*\*Reviewer Session\*\*:\s*(.+)$/im;
+const REVIEWER_SESSION_REGEX = /\*\*Reviewer Session(?: ID)?\*\*:\s*(.+)$/im;
 const BUILDER_FROM_REGEX = /\*\*From Role\*\*:\s*(.+)$/im;
 const BLOCKING_MARKER_REGEX = /^\s*-\s*\[!\]/m;
 
@@ -121,6 +121,62 @@ function runNpmAuditCheck(projectRoot: string): GateCheckResult {
       name: "npm-audit",
       passed: false,
       detail: "Unable to parse JSON output from 'npm audit --omit=dev --json'",
+    };
+  }
+}
+
+interface OsvScanOutput {
+  results?: Array<{
+    packages?: Array<{
+      vulnerabilities?: Array<{ id?: string }>;
+    }>;
+  }>;
+}
+
+function runOsvScannerCheck(projectRoot: string): GateCheckResult {
+  const proc = spawnSync(
+    "osv-scanner",
+    ["scan", "source", "--format=json", "--allow-no-lockfiles", "-r", projectRoot],
+    {
+      cwd: projectRoot,
+      encoding: "utf8",
+      shell: false,
+      timeout: 30_000,
+    },
+  );
+
+  if (proc.error) {
+    const code = (proc.error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      return { name: "osv-scanner", passed: true, detail: "Skipped (osv-scanner not installed on PATH)" };
+    }
+    return { name: "osv-scanner", passed: false, detail: `Failed to execute osv-scanner: ${proc.error.message}` };
+  }
+
+  try {
+    const parsed = JSON.parse(proc.stdout || "{}") as OsvScanOutput;
+    let vulnCount = 0;
+    for (const res of parsed.results ?? []) {
+      for (const pkg of res.packages ?? []) {
+        vulnCount += pkg.vulnerabilities?.length ?? 0;
+      }
+    }
+    if (vulnCount > 0) {
+      return {
+        name: "osv-scanner",
+        passed: false,
+        detail: `Found ${vulnCount} known vulnerability(ies) across lockfiles (run 'osv-scanner scan source -r .')`,
+      };
+    }
+    return { name: "osv-scanner", passed: true, detail: "0 known vulnerabilities (multi-ecosystem OSV)" };
+  } catch {
+    if (proc.status === 0 || proc.status === 128) {
+      return { name: "osv-scanner", passed: true, detail: "0 known vulnerabilities (no supported lockfiles)" };
+    }
+    return {
+      name: "osv-scanner",
+      passed: false,
+      detail: "Unable to parse JSON output from 'osv-scanner scan source --format=json'",
     };
   }
 }
@@ -278,10 +334,12 @@ export function evaluateGate(
       : `Unfilled placeholders in: ${placeholderFindings.join("; ")}`,
   );
 
-  // 6. Live runtime dependency audit (OWASP A03:2025)
+  // 6. Live runtime dependency audits (OWASP A03:2025 — npm + multi-ecosystem OSV)
   if (shouldAudit) {
     const auditResult = runNpmAuditCheck(projectRoot);
     pushCheck(auditResult.name, auditResult.passed, auditResult.detail);
+    const osvResult = runOsvScannerCheck(projectRoot);
+    pushCheck(osvResult.name, osvResult.passed, osvResult.detail);
   }
 
   return {

@@ -1,12 +1,12 @@
 import type { PlannedFile } from "../fs/writer.js";
-import { renderAgentFile, renderManagedGuide, renderRoleSkill, renderWorkflowSkill, selectWorkflows } from "./render.js";
+import { detectDotnetProject, renderAgentFile, renderManagedGuide, renderRoleSkill, renderWorkflowSkill, selectWorkflows } from "./render.js";
 import type { ToolAdapter } from "./types.js";
 
 export const claudeAdapter: ToolAdapter = {
   id: "claude",
   displayName: "Claude Code",
   skillsDir: ".claude/skills",
-  generate({ core, mode }): PlannedFile[] {
+  generate({ core, mode, targetDir }): PlannedFile[] {
     const files: PlannedFile[] = [];
 
     for (const role of core.roles) {
@@ -32,7 +32,7 @@ export const claudeAdapter: ToolAdapter = {
 
     files.push({
       relativePath: "CLAUDE.md",
-      content: renderManagedGuide(core, mode),
+      content: renderManagedGuide(core, mode, { isDotnet: detectDotnetProject(targetDir) }),
       kind: "managed-block",
     });
 

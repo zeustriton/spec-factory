@@ -38,8 +38,9 @@ describe("v0.5 security hooks, expanded registry, and token optimization", () =>
     const guide = renderManagedGuide(core, "hybrid");
     expect(guide.split("\n").length).toBeLessThanOrEqual(20);
     expect(guide).toContain("codebase-memory-mcp");
-    expect(guide).toContain("codebase-memory-guide.md");
     expect(guide).toContain("check-gate");
+    const dotnetGuide = renderManagedGuide(core, "hybrid", { isDotnet: true });
+    expect(dotnetGuide).toContain("codebase-memory-guide.md");
   });
 
   it("scaffolds on-demand codebase-memory-guide.md with the 3 .NET/C# caveats", () => {
