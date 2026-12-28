@@ -2,7 +2,7 @@
   <img src="../../assets/banner.svg" alt="Spec Factory — Software Factory de IA híbrida y security-first" width="100%"/>
 </p>
 
-# Spec Factory (Guía en Español) — v0.8.0
+# Spec Factory (Guía en Español) — v1.0.0
 
 **Software Factory de IA híbrida (greenfield + brownfield), *security-first*, eficiente en tokens y multi-stack.**
 
@@ -27,7 +27,7 @@
 | **`verifier-qa`** | `verify` | Revisión en **sesión independiente** (`PASS` / `FAIL`) con evidencia verificada |
 | **`security-release`** | `release` | Gate **OWASP Top 10:2025 + LLM Top 10 v2.0 + ASVS v5.0 + API Security + AISVS**, `gitleaks`/`semgrep`/`osv-scanner` y archive |
 
-## Comandos principales (v0.8.0)
+## Comandos principales (v1.0.0)
 - `spec-factory init --tools all --mode hybrid --with-hooks` — Instala adaptadores y hooks pre-commit (`gitleaks v8.30.1` + `semgrep v1.190.0`). Preflight transaccional y **detección automática de repos `.NET / C#`** (`*.sln`, `*.slnx`, `*.csproj`).
 - `spec-factory new-change <slug> [--with-ux]` — Crea la carpeta brownfield `changes/<slug>/` (con `--with-ux` agrega [`ux-spec.md`](../../core/templates/ux-spec.md) bajo demanda).
 - `spec-factory ux <slug> [--from-bmad | --import <ruta.md>]` — Crea o importa `ux-spec.md` desde `_bmad-output/` con validación segura (solo `.md`/`.markdown`, confinado dentro del repo).

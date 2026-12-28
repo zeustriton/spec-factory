@@ -1,0 +1,48 @@
+name: Release (npm)
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Verify & Publish to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Verify git tag matches package.json version
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const expected = `v${pkg.version}`;
+            if (process.env.GITHUB_REF_NAME !== expected) {
+              console.error(`Tag mismatch: got ${process.env.GITHUB_REF_NAME}, expected ${expected}`);
+              process.exit(1);
+            }
+          '
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck, build, test & validate
+        run: npm run typecheck && npm run build && npm test && npm run validate
+
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev
+
+      - name: Publish to npm with provenance
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

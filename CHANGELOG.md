@@ -2,6 +2,12 @@
 
 All notable changes to `spec-factory` are documented here.
 
+## [1.0.0] - 2026-12-28
+### Added
+- **Public npm release preparation:** complete `package.json` metadata (`repository`, `homepage`, `bugs`, `publishConfig.access: "public"`, `CHANGELOG.md` in `files`), `prepublishOnly` verification script, and `"newLine": "lf"` in `tsconfig.json` to guarantee cross-OS LF shebang in `dist/cli/index.js`.
+- **Automated provenance publish workflow (`.github/workflows/release.yml`):** triggered strictly on `v*` tags with least-privilege permissions (`contents: read`, `id-token: write`), SHA-pinned actions, tag/version equality guard, `npm audit --omit=dev`, and `npm publish --provenance --access public`.
+- **Release hygiene tests (`tests/integration/v100.test.ts`):** validates package metadata, LF shebang, `files` allowlist, and `release.yml` security guards.
+
 ## [0.8.0] - 2026-12-28
 ### Added
 - **On-demand UX workflow (Slice 1):**
