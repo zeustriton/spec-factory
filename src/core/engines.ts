@@ -6,6 +6,8 @@ export interface PlatformInstallHints {
   windows?: string;
 }
 
+export type EngineIntegrationMode = "bridged" | "passthrough";
+
 export interface ExternalToolSpec {
   id: string;
   displayName: string;
@@ -17,6 +19,8 @@ export interface ExternalToolSpec {
   purpose: string;
   group: "engine" | "mcp" | "scanner";
   required: boolean;
+  integrationMode?: EngineIntegrationMode;
+  capabilities?: readonly string[];
 }
 
 export const UPSTREAM_ENGINES: readonly ExternalToolSpec[] = [
@@ -30,6 +34,8 @@ export const UPSTREAM_ENGINES: readonly ExternalToolSpec[] = [
     purpose: "Greenfield SDD engine (constitution, specify, plan, tasks)",
     group: "engine",
     required: true,
+    integrationMode: "bridged",
+    capabilities: ["engine-run:init,check,workflow,event,extension,preset,bundle,integration,version", "detect:.specify/,speckit-*"],
   },
   {
     id: "openspec",
@@ -41,6 +47,8 @@ export const UPSTREAM_ENGINES: readonly ExternalToolSpec[] = [
     purpose: "Brownfield delta-spec engine (explore, propose, apply, archive)",
     group: "engine",
     required: true,
+    integrationMode: "bridged",
+    capabilities: ["engine-run:init,status,validate,instructions,archive,context,schemas,templates,doctor,list,show", "archive-bridge", "detect:openspec/"],
   },
   {
     id: "bmad-method",
@@ -52,6 +60,8 @@ export const UPSTREAM_ENGINES: readonly ExternalToolSpec[] = [
     purpose: "Agile multi-agent engine (Fast Lane / Full Depth workflows)",
     group: "engine",
     required: true,
+    integrationMode: "passthrough",
+    capabilities: ["delegate-passthrough", "ux-import:_bmad-output/"],
   },
 ];
 

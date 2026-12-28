@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "toolVersion": "0.6.1",
+  "toolVersion": "0.8.0",
   "tools": [
     "claude",
     "opencode",
@@ -41,6 +41,7 @@
     ".spec-factory/templates/security-checklist.md": "e878f6702d64e93d1c7e73444f43f40ba5179925f3f9fc369bcf54d8183291dd",
     ".spec-factory/templates/spec.md": "7dfeb8dcca660e04a24bd65505da738e0c6313ac0c5ceb19f9b909a1bfc1338f",
     ".spec-factory/templates/tasks.md": "88600dc512ecd2ee868e9ca4bf13ca008cfbf02fee880fd1b24af2dbc571db74",
+    ".spec-factory/templates/ux-spec.md": "ca6c4d699ee0e9dfb12e4f6ff81e3e13f829b6f3571bbf64ec79169c831b32e5",
     ".spec-factory/workflows/brownfield.md": "a1ee47e7eae4f25fb35c78c0244f535e84a928d7012f7f9c9ef23f9009cf3eb8",
     "AGENTS.md": "01fe8967a1e2a4b7fef692295ec7832f6fc1acfe1a99c2044e4430c65166c32f",
     "CLAUDE.md": "01fe8967a1e2a4b7fef692295ec7832f6fc1acfe1a99c2044e4430c65166c32f"

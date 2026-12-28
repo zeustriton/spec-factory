@@ -3,13 +3,16 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
+import { runArchive } from "./commands/archive.js";
 import { runBootstrap } from "./commands/bootstrap.js";
 import { runCheckGate } from "./commands/check-gate.js";
 import { runDelegate } from "./commands/delegate.js";
 import { runDoctor } from "./commands/doctor.js";
+import { runEngineAction } from "./commands/engine.js";
 import { runInit } from "./commands/init.js";
 import { runNewChange } from "./commands/new-change.js";
 import { runSync } from "./commands/sync.js";
+import { runUx } from "./commands/ux.js";
 import { runValidate } from "./commands/validate.js";
 
 function readPackageVersion(): string {
@@ -133,13 +136,14 @@ program
   .description("Scaffold a brownfield change directory under changes/<slug>/")
   .argument("<slug>", "Change identifier (lowercase letters, digits, hyphens)")
   .option("--skip-specs", "Mark delta-spec.md with skip_specs: true for pure refactors/docs", false)
+  .option("--with-ux", "Also scaffold changes/<slug>/ux-spec.md (UI states + WCAG 2.2 AA checklist)", false)
   .option("--dry-run", "Preview files without writing", false)
   .option("--force", "Overwrite existing files in changes/<slug>/", false)
   .option("--json", "Output JSON result", false)
   .action(
     (
       slug: string,
-      opts: { skipSpecs: boolean; dryRun: boolean; force: boolean; json: boolean },
+      opts: { skipSpecs: boolean; withUx: boolean; dryRun: boolean; force: boolean; json: boolean },
     ) => {
       try {
         const code = runNewChange({ slug, ...opts });
@@ -150,5 +154,73 @@ program
       }
     },
   );
+
+program
+  .command("ux")
+  .description("Create or import changes/<slug>/ux-spec.md (template or _bmad-output/ artifact)")
+  .argument("<slug>", "Change identifier under changes/<slug>/")
+  .option("--import <path>", "Import a workspace-local UX markdown file")
+  .option("--from-bmad", "Import the first detected UX markdown artifact under _bmad-output/", false)
+  .option("--dry-run", "Preview without writing files", false)
+  .option("--force", "Overwrite an existing ux-spec.md", false)
+  .option("--json", "Output JSON result", false)
+  .action(
+    (
+      slug: string,
+      opts: { import?: string; fromBmad: boolean; dryRun: boolean; force: boolean; json: boolean },
+    ) => {
+      try {
+        const code = runUx({
+          slug,
+          ...(opts.import !== undefined ? { importPath: opts.import } : {}),
+          fromBmad: opts.fromBmad,
+          dryRun: opts.dryRun,
+          force: opts.force,
+          json: opts.json,
+        });
+        process.exitCode = code;
+      } catch (err) {
+        process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exitCode = 1;
+      }
+    },
+  );
+
+program
+  .command("archive")
+  .description("Gate-checked archive: merges delta-spec into specs/<slug>.md and moves change to changes/archive/ (or delegates to openspec archive)")
+  .argument("<slug>", "Change identifier under changes/<slug>/")
+  .option("--no-audit", "Skip live 'npm audit --omit=dev' and 'osv-scanner' checks inside check-gate")
+  .option("--dry-run", "Preview archive operations without modifying disk", false)
+  .option("--force", "Overwrite existing living spec or archive destination", false)
+  .option("--json", "Output JSON result", false)
+  .action(
+    (slug: string, opts: { audit: boolean; dryRun: boolean; force: boolean; json: boolean }) => {
+      try {
+        const code = runArchive({ slug, ...opts });
+        process.exitCode = code;
+      } catch (err) {
+        process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exitCode = 1;
+      }
+    },
+  );
+
+const engineCmd = program
+  .command("engine")
+  .description("Run allowlisted, verified actions on upstream SDD engines");
+
+engineCmd
+  .command("run")
+  .description("Run an allowlisted action on openspec or specify (bmad-method uses delegate)")
+  .argument("<engine>", "Engine id: specify, openspec, or bmad-method")
+  .argument("<action>", "Allowlisted action name (e.g. status, validate, archive, workflow, check)")
+  .argument("[args...]", "Arguments forwarded directly to the upstream CLI")
+  .passThroughOptions()
+  .allowUnknownOption(true)
+  .action((engine: string, action: string, args: string[] = []) => {
+    const code = runEngineAction({ engine, action, args });
+    process.exitCode = code;
+  });
 
 program.parse(process.argv);

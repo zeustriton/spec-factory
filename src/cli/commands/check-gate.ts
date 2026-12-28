@@ -331,11 +331,35 @@ export function evaluateGate(
     );
   }
 
+  // 4b. Optional UX specification checks (only when ux-spec.md exists — zero overhead for backend/CLI repos)
+  const uxRaw = readIfExists(path.join(targetDir, "ux-spec.md"));
+  if (uxRaw !== null) {
+    const requiredStates = ["loading", "empty", "error", "success"] as const;
+    const missingStates = requiredStates.filter((state) => !new RegExp(`\\b${state}\\b`, "i").test(uxRaw));
+    pushCheck(
+      "ux-states",
+      missingStates.length === 0,
+      missingStates.length === 0
+        ? "ux-spec.md covers loading, empty, error, and success states"
+        : `ux-spec.md missing UI state(s): ${missingStates.join(", ")}`,
+    );
+
+    const hasUncheckedA11y = UNCHECKED_ITEM_REGEX.test(uxRaw);
+    pushCheck(
+      "ux-a11y",
+      !hasUncheckedA11y,
+      hasUncheckedA11y
+        ? "ux-spec.md contains unchecked [ ] accessibility checklist item(s)"
+        : "No unchecked [ ] accessibility items in ux-spec.md",
+    );
+  }
+
   // 5. Unfilled template placeholder scan across checked artifacts + root constitution.md
   const placeholderFindings: string[] = [];
   const filesToScan: Array<{ label: string; content: string | null }> = [
     { label: "spec.md", content: specRaw },
     { label: "delta-spec.md", content: deltaRaw },
+    { label: "ux-spec.md", content: uxRaw },
     { label: "plan.md", content: readIfExists(path.join(targetDir, "plan.md")) },
     { label: "tasks.md", content: readIfExists(path.join(targetDir, "tasks.md")) },
     { label: "handoff.md", content: readIfExists(path.join(targetDir, "handoff.md")) },

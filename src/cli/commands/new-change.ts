@@ -9,6 +9,7 @@ const CHANGE_TEMPLATES = ["delta-spec.md", "plan.md", "tasks.md", "handoff.md"] 
 export interface NewChangeOptions {
   slug: string;
   skipSpecs?: boolean;
+  withUx?: boolean;
   dryRun?: boolean;
   force?: boolean;
   json?: boolean;
@@ -30,13 +31,15 @@ export function runNewChange(options: NewChangeOptions): number {
   const dryRun = options.dryRun ?? false;
   const force = options.force ?? false;
   const skipSpecs = options.skipSpecs ?? false;
+  const withUx = options.withUx ?? false;
   const asJson = options.json ?? false;
 
   const core = loadCore();
   const templatesByName = new Map(core.templates.map((t) => [t.name, t.content]));
+  const templateList = withUx ? [...CHANGE_TEMPLATES, "ux-spec.md" as const] : [...CHANGE_TEMPLATES];
   const planned: PlannedFile[] = [];
 
-  for (const templateName of CHANGE_TEMPLATES) {
+  for (const templateName of templateList) {
     const raw = templatesByName.get(templateName);
     if (raw === undefined) {
       throw new Error(`Required bundled template missing: ${templateName}`);
@@ -48,6 +51,8 @@ export function runNewChange(options: NewChangeOptions): number {
       if (skipSpecs) {
         content = content.replace("skip_specs: false", "skip_specs: true");
       }
+    } else if (templateName === "ux-spec.md") {
+      content = content.replace('change_id: "<change-slug>"', `change_id: "${slug}"`);
     }
 
     planned.push({
@@ -66,6 +71,7 @@ export function runNewChange(options: NewChangeOptions): number {
           command: "new-change",
           slug,
           skipSpecs,
+          withUx,
           dryRun,
           hasConflicts: summary.hasConflicts,
           results: summary.results,

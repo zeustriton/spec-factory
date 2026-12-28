@@ -4,11 +4,11 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-0EA5E9?style=flat-square"/></a>
-  <img alt="Version 0.7.0" src="https://img.shields.io/badge/version-0.7.0-6366F1?style=flat-square"/>
+  <img alt="Version 0.8.0" src="https://img.shields.io/badge/version-0.8.0-6366F1?style=flat-square"/>
   <img alt="Node 20 plus" src="https://img.shields.io/badge/Node-20%2B-339933?style=flat-square&logo=node.js&logoColor=white"/>
   <img alt="TypeScript 5.x" src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white"/>
   <img alt="OWASP Top 10:2025" src="https://img.shields.io/badge/OWASP-Top%2010%3A2025%20%2B%20LLM%20v2.0-10B981?style=flat-square&logo=owasp&logoColor=white"/>
-  <img alt="Tests 70 passing" src="https://img.shields.io/badge/tests-70%20passing-10B981?style=flat-square"/>
+  <img alt="Tests 81 passing" src="https://img.shields.io/badge/tests-81%20passing-10B981?style=flat-square"/>
   <img alt="Zero secrets" src="https://img.shields.io/badge/gitleaks-0%20leaks-059669?style=flat-square"/>
 </p>
 
@@ -148,7 +148,10 @@ Shared templates live once under `.spec-factory/templates/`: `constitution.md`, 
 | `doctor` | `--json` | `0` ok · `1` Node `<20` |
 | `bootstrap` | `--apply`, `--json` | `0` ok · `1` error |
 | `delegate` | `<specify\|openspec\|bmad-method> [args...]` | forwarded exit code |
-| `new-change` | `<slug>`, `--skip-specs`, `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
+| `new-change` | `<slug>`, `--skip-specs`, `--with-ux`, `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
+| `ux` | `<slug>`, `--import <path>`, `--from-bmad`, `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
+| `archive` | `<slug>`, `--no-audit`, `--dry-run`, `--force`, `--json` | `0` ok · `1` gate/error · `2` conflict |
+| `engine run` | `<specify\|openspec\|bmad-method> <action> [args...]` | forwarded exit code |
 | `check-gate` | `<path>`, `--no-audit`, `--json` | `0` pass · `1` fail |
 
 ---
@@ -163,6 +166,7 @@ Shared templates live once under `.spec-factory/templates/`: `constitution.md`, 
 - [x] **v0.6** — Auto `.NET / C#` detection across all 5 adapters, multi-ecosystem `osv-scanner` gate, aligned `0.6.0` release & `CHANGELOG.md`
 - [x] **v0.6.2** — Cross-platform Windows + Linux + macOS support (`spawnCrossPlatform`, CRLF→LF hashing, multi-OS hints, `windows-latest` CI matrix)
 - [x] **v0.7.0** — Developer polish & hardening (transactional preflight, `new-change` hint, `gitleaks` CI job, `osv-scanner` stderr diagnostics, updated `pre-commit` revs, Windows `platform.ts` hardening)
+- [x] **v0.8.0** — Concrete UX workflow (`ux-spec.md`, `--with-ux`, conditional `check-gate`), real engine bridges (`ux`, `archive`, `engine run`), and honest capability/workspace reporting in `doctor`
 - [ ] **v1.0** — Public npm release (`npx spec-factory`)
 
 ---

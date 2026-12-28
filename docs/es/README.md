@@ -2,7 +2,7 @@
   <img src="../../assets/banner.svg" alt="Spec Factory — Software Factory de IA híbrida y security-first" width="100%"/>
 </p>
 
-# Spec Factory (Guía en Español) — v0.7.0
+# Spec Factory (Guía en Español) — v0.8.0
 
 **Software Factory de IA híbrida (greenfield + brownfield), *security-first*, eficiente en tokens y multi-stack.**
 
@@ -27,7 +27,7 @@
 | **`verifier-qa`** | `verify` | Revisión en **sesión independiente** (`PASS` / `FAIL`) con evidencia verificada |
 | **`security-release`** | `release` | Gate **OWASP Top 10:2025 + LLM Top 10 v2.0 + ASVS v5.0 + API Security + AISVS**, `gitleaks`/`semgrep`/`osv-scanner` y archive |
 
-## Comandos principales (v0.7.0)
+## Comandos principales (v0.8.0)
 - `spec-factory init --tools all --mode hybrid --with-hooks` — Instala adaptadores y hooks pre-commit (`gitleaks` + `semgrep`). **Detecta repos `.NET / C#` automáticamente** (`*.sln`, `*.slnx`, `*.csproj`).
 - `spec-factory new-change <slug>` — Crea la carpeta brownfield `changes/<slug>/`.
 - `spec-factory check-gate <ruta>` — Verifica mecánicamente contratos, QA independiente (`PASS`), checklist OWASP (`APPROVED`), placeholders, `npm audit` y `osv-scanner`.

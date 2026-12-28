@@ -2,6 +2,21 @@
 
 All notable changes to `spec-factory` are documented here.
 
+## [0.8.0] - 2026-12-28
+### Added
+- **On-demand UX workflow (Slice 1):**
+  - Added `core/templates/ux-spec.md` (12th template — user journeys, IA, `loading`/`empty`/`error`/`success` matrix, WCAG 2.2 AA checklist, responsive breakpoints, QA criteria) with zero always-on token cost in `AGENTS.md` / `CLAUDE.md`.
+  - Added `--with-ux` flag on `spec-factory new-change <slug>`.
+  - Added conditional `ux-states`, `ux-a11y`, and placeholder checks in `check-gate` when `ux-spec.md` exists.
+- **Real engine bridges (Slice 2):**
+  - Added `src/engines/bridges.ts` (`ENGINE_ACTION_ALLOWLIST`, `detectWorkspaceEngines`, `resolveSafeWorkspaceFile` with `realpathSync` confinement).
+  - Added `spec-factory ux <slug>` (scaffold from template or safely import via `--import` / `--from-bmad` from `_bmad-output/`).
+  - Added `spec-factory archive <slug>` (gate-enforced archive with zero `--skip-gate` bypass; merges delta specs into `specs/<slug>.md` and moves to `changes/archive/<YYYY-MM-DD>-<slug>/`, or delegates to `openspec archive <slug> --yes` when an OpenSpec change is present).
+  - Added `spec-factory engine run <engine> <action> [args...]` with allowlisted actions verified against `openspec 1.11.0` and `specify 0.16.5.dev0` (no invented `bmad-method` flags).
+- **Honest capability visibility in `doctor` (Slice 3):**
+  - Added `integrationMode` (`bridged` vs `passthrough`) and `capabilities` metadata to `UPSTREAM_ENGINES`.
+  - Added `Workspace Engine Artifacts` section in `doctor` detecting `openspec/`, `.specify/` + `speckit-*` skills, and `_bmad/` / `_bmad-output/` UX artifacts.
+
 ## [0.7.0] - 2026-12-28
 ### Added
 - **Transactional conflict preflight (`src/fs/writer.ts`, `src/cli/commands/init.ts`):** detects every file conflict before writing any file or creating `specs/` / `changes/` directories when `!force`.
