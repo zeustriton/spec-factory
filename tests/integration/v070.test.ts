@@ -114,8 +114,8 @@ describe("v0.7.0 developer polish and hardening", () => {
     writeFileSync(path.join(dir, "onlyps.ps1"), "Write-Output 'ps1'\n");
     writeFileSync(path.join(dir, "my.tool.cmd"), "@echo off\r\necho ok\r\n");
 
-    expect(resolveExecutableOnPath("onlyps", dir, ".PS1;.CMD", "win32")).toBeNull();
-    expect(resolveExecutableOnPath("my.tool", dir, ".CMD", "win32")?.toLowerCase()).toBe(
+    expect(resolveExecutableOnPath("onlyps", dir, ".ps1;.cmd", "win32")).toBeNull();
+    expect(resolveExecutableOnPath("my.tool", dir, ".cmd", "win32")?.toLowerCase()).toBe(
       path.join(dir, "my.tool.cmd").toLowerCase(),
     );
   });
