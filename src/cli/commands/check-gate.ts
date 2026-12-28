@@ -1,6 +1,10 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { spawnCrossPlatform } from "../../core/platform.js";
+import { type ChangeTier, parseChangeTier } from "./new-change.js";
+
+export const GATE_DISCLAIMER =
+  "Mechanical checks verify structure, scans, and recorded evidence — business correctness still requires domain/human acceptance.";
 
 export interface GateCheckResult {
   name: string;
@@ -10,16 +14,22 @@ export interface GateCheckResult {
 
 export interface GateEvaluation {
   ok: boolean;
+  tier: ChangeTier;
   targetDir: string;
   checks: GateCheckResult[];
   failures: string[];
+  disclaimer: string;
 }
 
 export interface CheckGateOptions {
   targetDir: string;
+  tier?: string;
+  strictTrace?: boolean;
+  verifyCmd?: string;
   json?: boolean;
   audit?: boolean;
   projectRoot?: string;
+  changedFiles?: string[];
 }
 
 const VERDICT_PASS_REGEX = /\*\*Verdict\*\*:\s*`?PASS`?\s*$|^\s*Verdict:\s*`?PASS`?\s*$/im;
@@ -44,9 +54,148 @@ const PLACEHOLDER_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
 ];
 
 const REQUIREMENT_ID_REGEX = /\bFR-\d{3}\b/;
+const REQUIREMENT_ID_GLOBAL_REGEX = /\bFR-\d{3}\b/g;
 const NON_GOALS_REGEX = /^##\s+(?:Non-Goals|Out of Scope)\b/im;
 const DELTA_SECTION_REGEX = /^##\s+(?:ADDED|MODIFIED|REMOVED)\s+Requirements\b/im;
 const SKIP_SPECS_REGEX = /^skip_specs:\s*true\b/im;
+const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const TIER_LINE_REGEX = /^tier:\s*(trivial|standard|critical)\s*$/im;
+const QA_EVIDENCE_REGEX = /(?:verification evidence|exit code\s*[:|]?\s*`?0`?|tests?\s+passed|\bnpm test\b|\bdotnet test\b|\bpytest\b)/i;
+const TRIVIAL_SAFE_EXT_REGEX = /\.(?:md|markdown|txt|rst|svg|png|jpg|jpeg|gif|webp|ico)$/i;
+const TRIVIAL_BLOCKED_SEGMENT_REGEX =
+  /(?:^|\/)(?:\.github|\.spec-factory|\.claude|\.opencode|\.agents|\.cursor|\.orca|src|auth|crypto|security)(?:\/|$)/i;
+const TRIVIAL_BLOCKED_FILE_REGEX =
+  /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|\.env(?:\..+)?|package\.json|package-lock\.json|tsconfig\.json|.*secret.*|.*token.*|.*credential.*)$/i;
+const UNSAFE_VERIFY_CHARS_REGEX = /[&|;><$`%!^\0\r\n()"']/;
+
+export function parseSkipSpecsFromFrontmatter(content: string | null): boolean {
+  if (!content) return false;
+  const fm = FRONTMATTER_REGEX.exec(content);
+  if (!fm?.[1]) return false;
+  return SKIP_SPECS_REGEX.test(fm[1]);
+}
+
+export function parseTierFromFrontmatter(content: string | null): ChangeTier | null {
+  if (!content) return null;
+  const fm = FRONTMATTER_REGEX.exec(content);
+  if (!fm?.[1]) return null;
+  const match = TIER_LINE_REGEX.exec(fm[1]);
+  return match?.[1] ? (match[1].toLowerCase() as ChangeTier) : null;
+}
+
+export function extractRequirementIds(content: string | null): string[] {
+  if (!content) return [];
+  const matches = content.match(REQUIREMENT_ID_GLOBAL_REGEX) ?? [];
+  return [...new Set(matches)].sort();
+}
+
+export function collectUnsafeTrivialFiles(changedFiles: readonly string[]): string[] {
+  const unsafe: string[] = [];
+  for (const rawEntry of changedFiles) {
+    const parts = rawEntry.split(" -> ").map((p) => p.trim().replace(/^"|"$/g, "").replace(/\\/g, "/"));
+    for (const file of parts) {
+      if (!file) continue;
+      const isSafeExt = TRIVIAL_SAFE_EXT_REGEX.test(file);
+      const isBlockedPath = TRIVIAL_BLOCKED_SEGMENT_REGEX.test(file) || TRIVIAL_BLOCKED_FILE_REGEX.test(file);
+      if (!isSafeExt || isBlockedPath) {
+        unsafe.push(file);
+      }
+    }
+  }
+  return [...new Set(unsafe)];
+}
+
+export function tokenizeVerifyCommand(command: string): { bin: string; args: string[] } | null {
+  const trimmed = command.trim();
+  if (!trimmed || UNSAFE_VERIFY_CHARS_REGEX.test(trimmed)) {
+    return null;
+  }
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const bin = tokens[0];
+  if (!bin) return null;
+  return { bin, args: tokens.slice(1) };
+}
+
+function getGitChangedFiles(projectRoot: string): { inRepo: boolean; files: string[] } {
+  const statusRes = spawnCrossPlatform("git", ["status", "--porcelain=v1", "-uall"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  if (statusRes.error || statusRes.status !== 0) {
+    return { inRepo: false, files: [] };
+  }
+  const files = (statusRes.stdout || "")
+    .split(/\r?\n/)
+    .map((line) => line.slice(3).trim())
+    .filter(Boolean);
+
+  // Also check committed branch diff so committed code changes cannot bypass tier: trivial in CI
+  const branchRef = spawnCrossPlatform("git", ["rev-parse", "--verify", "origin/main"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+    timeout: 5_000,
+  });
+  const diffRange =
+    !branchRef.error && branchRef.status === 0 ? "origin/main...HEAD" : null;
+  if (diffRange) {
+    const diffRes = spawnCrossPlatform("git", ["diff", "--name-only", "--no-renames", diffRange], {
+      cwd: projectRoot,
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    if (!diffRes.error && diffRes.status === 0) {
+      for (const line of (diffRes.stdout || "").split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (trimmed) files.push(trimmed);
+      }
+    }
+  } else {
+    const headDiffRes = spawnCrossPlatform("git", ["diff", "--name-only", "--no-renames", "HEAD~1", "HEAD"], {
+      cwd: projectRoot,
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    if (!headDiffRes.error && headDiffRes.status === 0) {
+      for (const line of (headDiffRes.stdout || "").split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (trimmed) files.push(trimmed);
+      }
+    }
+  }
+
+  return { inRepo: true, files: [...new Set(files)] };
+}
+
+function runVerifyCmdCheck(command: string, projectRoot: string): GateCheckResult {
+  const parsed = tokenizeVerifyCommand(command);
+  if (!parsed) {
+    return {
+      name: "verify-cmd",
+      passed: false,
+      detail: "Unsafe or empty --verify-cmd (shell metacharacters like &, |, ;, >, <, $, quotes are rejected)",
+    };
+  }
+  const res = spawnCrossPlatform(parsed.bin, parsed.args, {
+    cwd: projectRoot,
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  if (res.error) {
+    return { name: "verify-cmd", passed: false, detail: `Failed to execute '${parsed.bin}': ${res.error.message}` };
+  }
+  if (res.status !== 0) {
+    const excerpt = sanitizeStderrExcerpt(`${res.stderr || ""}\n${res.stdout || ""}`, 160);
+    return {
+      name: "verify-cmd",
+      passed: false,
+      detail: excerpt
+        ? `'${command}' exited with code ${res.status ?? 1} (${excerpt})`
+        : `'${command}' exited with code ${res.status ?? 1}`,
+    };
+  }
+  return { name: "verify-cmd", passed: true, detail: `'${command}' exited with code 0` };
+}
 
 function readIfExists(filePath: string): string | null {
   if (!existsSync(filePath)) return null;
@@ -205,7 +354,14 @@ function runOsvScannerCheck(projectRoot: string): GateCheckResult {
 
 export function evaluateGate(
   rawTargetDir: string,
-  options: { audit?: boolean; projectRoot?: string } = {},
+  options: {
+    audit?: boolean;
+    projectRoot?: string;
+    tier?: ChangeTier;
+    strictTrace?: boolean;
+    verifyCmd?: string;
+    changedFiles?: string[];
+  } = {},
 ): GateEvaluation {
   const targetDir = path.resolve(rawTargetDir);
   const projectRoot = path.resolve(options.projectRoot ?? findProjectRoot(targetDir));
@@ -221,18 +377,94 @@ export function evaluateGate(
 
   if (!existsSync(targetDir) || !statSync(targetDir).isDirectory()) {
     pushCheck("target-directory", false, `Directory not found: ${targetDir}`);
-    return { ok: false, targetDir, checks, failures };
+    return { ok: false, tier: options.tier ?? "standard", targetDir, checks, failures, disclaimer: GATE_DISCLAIMER };
   }
 
   // 1. spec.md or delta-spec.md + contract completeness
   const specRaw = readIfExists(path.join(targetDir, "spec.md"));
   const deltaRaw = readIfExists(path.join(targetDir, "delta-spec.md"));
+  const tier: ChangeTier =
+    options.tier ?? parseTierFromFrontmatter(deltaRaw) ?? parseTierFromFrontmatter(specRaw) ?? "standard";
   const hasSpecArtifact = specRaw !== null || deltaRaw !== null;
   pushCheck(
     "spec-artifact",
     hasSpecArtifact,
     hasSpecArtifact ? "Found spec.md or delta-spec.md" : "Missing both spec.md and delta-spec.md",
   );
+
+  // Fast path for tier: trivial (docs/typo changes only — anti-downgrade guard enforced)
+  if (tier === "trivial") {
+    const handoffRaw = readIfExists(path.join(targetDir, "handoff.md"));
+    pushCheck(
+      "handoff.md",
+      handoffRaw !== null,
+      handoffRaw !== null ? "Found handoff.md" : "Missing required artifact handoff.md",
+    );
+
+    const placeholderHits: string[] = [];
+    for (const item of [
+      { label: "spec.md", content: specRaw },
+      { label: "delta-spec.md", content: deltaRaw },
+      { label: "handoff.md", content: handoffRaw },
+    ]) {
+      if (item.content === null) continue;
+      const hits = findPlaceholdersInText(item.content);
+      if (hits.length > 0) placeholderHits.push(`${item.label} (${hits.join(", ")})`);
+    }
+    pushCheck(
+      "no-placeholders",
+      placeholderHits.length === 0,
+      placeholderHits.length === 0
+        ? "No unfilled template placeholders found"
+        : `Unfilled placeholders in: ${placeholderHits.join("; ")}`,
+    );
+
+    if (options.changedFiles !== undefined) {
+      const unsafe = collectUnsafeTrivialFiles(options.changedFiles);
+      pushCheck(
+        "tier-safety",
+        unsafe.length === 0,
+        unsafe.length === 0
+          ? "Only safe docs/asset files changed for tier 'trivial'"
+          : `Cannot use tier 'trivial' with non-doc/sensitive file(s): ${unsafe.join(", ")} (use 'standard' or 'critical')`,
+      );
+    } else {
+      const gitState = getGitChangedFiles(projectRoot);
+      if (!gitState.inRepo) {
+        pushCheck("tier-safety", true, "Skipped diff check (not a git repository)");
+      } else {
+        const unsafe = collectUnsafeTrivialFiles(gitState.files);
+        pushCheck(
+          "tier-safety",
+          unsafe.length === 0,
+          unsafe.length === 0
+            ? "Only safe docs/asset files changed for tier 'trivial'"
+            : `Cannot use tier 'trivial' with non-doc/sensitive file(s): ${unsafe.join(", ")} (use 'standard' or 'critical')`,
+        );
+      }
+    }
+
+    if (options.verifyCmd !== undefined) {
+      const verifyResult = runVerifyCmdCheck(options.verifyCmd, projectRoot);
+      pushCheck(verifyResult.name, verifyResult.passed, verifyResult.detail);
+    }
+
+    if (shouldAudit) {
+      const auditResult = runNpmAuditCheck(projectRoot);
+      pushCheck(auditResult.name, auditResult.passed, auditResult.detail);
+      const osvResult = runOsvScannerCheck(projectRoot);
+      pushCheck(osvResult.name, osvResult.passed, osvResult.detail);
+    }
+
+    return {
+      ok: failures.length === 0,
+      tier,
+      targetDir,
+      checks,
+      failures,
+      disclaimer: GATE_DISCLAIMER,
+    };
+  }
 
   if (specRaw !== null) {
     const hasFr = REQUIREMENT_ID_REGEX.test(specRaw);
@@ -246,7 +478,7 @@ export function evaluateGate(
     );
   } else if (deltaRaw !== null) {
     const hasDeltaSections = DELTA_SECTION_REGEX.test(deltaRaw);
-    const hasSkipSpecs = SKIP_SPECS_REGEX.test(deltaRaw);
+    const hasSkipSpecs = parseSkipSpecsFromFrontmatter(deltaRaw);
     pushCheck(
       "spec-contract",
       hasDeltaSections || hasSkipSpecs,
@@ -387,6 +619,46 @@ export function evaluateGate(
       : `Unfilled placeholders in: ${placeholderFindings.join("; ")}`,
   );
 
+  // 5b. Requirement traceability & critical-tier QA evidence
+  const skipSpecsActive = parseSkipSpecsFromFrontmatter(deltaRaw);
+  const requireTrace = Boolean(options.strictTrace || tier === "critical");
+  if (requireTrace && qaRaw !== null) {
+    const reqIds = extractRequirementIds(specRaw ?? deltaRaw);
+    if (reqIds.length > 0) {
+      const missingIds = reqIds.filter((id) => !new RegExp(`\\b${id}\\b`).test(qaRaw));
+      pushCheck(
+        "traceability",
+        missingIds.length === 0,
+        missingIds.length === 0
+          ? `All ${reqIds.length} FR-xxx requirement(s) referenced in qa-report.md`
+          : `qa-report.md missing evidence reference for: ${missingIds.join(", ")}`,
+      );
+    } else if (tier === "critical" && !skipSpecsActive) {
+      pushCheck(
+        "traceability",
+        false,
+        "Critical tier requires at least one FR-xxx requirement mapped to evidence in qa-report.md",
+      );
+    }
+  }
+
+  if (tier === "critical" && qaRaw !== null) {
+    const hasEvidence = QA_EVIDENCE_REGEX.test(qaRaw);
+    pushCheck(
+      "qa-evidence",
+      hasEvidence,
+      hasEvidence
+        ? "qa-report.md includes verification evidence"
+        : "Critical tier requires verification evidence (table or test/exit-code output) in qa-report.md",
+    );
+  }
+
+  // 5c. Explicit caller-supplied --verify-cmd (never read from markdown)
+  if (options.verifyCmd !== undefined) {
+    const verifyResult = runVerifyCmdCheck(options.verifyCmd, projectRoot);
+    pushCheck(verifyResult.name, verifyResult.passed, verifyResult.detail);
+  }
+
   // 6. Live runtime dependency audits (OWASP A03:2025 — npm + multi-ecosystem OSV)
   if (shouldAudit) {
     const auditResult = runNpmAuditCheck(projectRoot);
@@ -397,27 +669,37 @@ export function evaluateGate(
 
   return {
     ok: failures.length === 0,
+    tier,
     targetDir,
     checks,
     failures,
+    disclaimer: GATE_DISCLAIMER,
   };
 }
 
 export function runCheckGate(options: CheckGateOptions): number {
+  const tier = options.tier !== undefined ? parseChangeTier(options.tier) : undefined;
   const result = evaluateGate(options.targetDir, {
     ...(options.audit !== undefined ? { audit: options.audit } : {}),
     ...(options.projectRoot !== undefined ? { projectRoot: options.projectRoot } : {}),
+    ...(tier !== undefined ? { tier } : {}),
+    ...(options.strictTrace !== undefined ? { strictTrace: options.strictTrace } : {}),
+    ...(options.verifyCmd !== undefined ? { verifyCmd: options.verifyCmd } : {}),
+    ...(options.changedFiles !== undefined ? { changedFiles: options.changedFiles } : {}),
   });
 
   if (options.json) {
     process.stdout.write(`${JSON.stringify({ command: "check-gate", ...result }, null, 2)}\n`);
   } else if (result.ok) {
-    process.stdout.write(`Gate PASSED for ${result.targetDir} (${result.checks.length} checks)\n`);
+    process.stdout.write(
+      `Gate PASSED [${result.tier}] for ${result.targetDir} (${result.checks.length} checks)\n`,
+    );
     for (const check of result.checks) {
       process.stdout.write(`  [OK] ${check.name}: ${check.detail}\n`);
     }
+    process.stdout.write(`Note: ${result.disclaimer}\n`);
   } else {
-    process.stderr.write(`Gate FAILED for ${result.targetDir}\n`);
+    process.stderr.write(`Gate FAILED [${result.tier}] for ${result.targetDir}\n`);
     for (const check of result.checks) {
       const icon = check.passed ? "OK" : "FAIL";
       process.stderr.write(`  [${icon}] ${check.name}: ${check.detail}\n`);

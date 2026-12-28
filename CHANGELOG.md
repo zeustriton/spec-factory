@@ -2,6 +2,18 @@
 
 All notable changes to `spec-factory` are documented here.
 
+## [1.1.0] - 2026-12-28
+### Added
+- **Zero-friction risk tiers (`--tier trivial | standard | critical`):**
+  - `new-change <slug> --tier trivial` scaffolds only `delta-spec.md` (`tier: trivial`, `skip_specs: true`) and a concise `handoff.md` (no unnecessary ceremony for docs/typos).
+  - `check-gate` auto-detects `tier:` from frontmatter (or accepts `--tier`).
+  - **Fail-closed anti-downgrade guard (`tier-safety`):** blocks `tier: trivial` whenever git status includes non-doc/sensitive files (allowlist-only doc/asset extensions, blocking `.github/`, `src/`, `auth/`, `crypto/`, `security/`, `.env`, `package.json`, `package-lock.json`, `tsconfig.json`, and rename sources).
+- **Traceability & executable evidence:**
+  - `--strict-trace` (automatic on `tier: critical`) requires every `FR-xxx` requirement in `spec.md`/`delta-spec.md` to appear in `qa-report.md`.
+  - `tier: critical` requires explicit verification evidence in `qa-report.md`.
+  - Caller-supplied `--verify-cmd <cmd>` executes with strict whitespace tokenization and `shell: false` (never parsed from untrusted markdown).
+  - Honest scope disclaimer added to `check-gate` output (`Note:` text / `disclaimer` JSON).
+
 ## [1.0.0] - 2026-12-28
 ### Added
 - **Public npm release preparation:** complete `package.json` metadata (`repository`, `homepage`, `bugs`, `publishConfig.access: "public"`, `CHANGELOG.md` in `files`), `prepublishOnly` verification script, and `"newLine": "lf"` in `tsconfig.json` to guarantee cross-OS LF shebang in `dist/cli/index.js`.
