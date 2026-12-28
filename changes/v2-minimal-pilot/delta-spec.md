@@ -1,3 +1,9 @@
+---
+id: v2-minimal-pilot
+tier: standard
+status: draft
+---
+
 # Delta Spec: v2 Minimal Adoption Pilot (Side-by-Side)
 
 **Change ID**: `v2-minimal-pilot`
