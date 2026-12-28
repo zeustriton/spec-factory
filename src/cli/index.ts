@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { runArchive } from "./commands/archive.js";
-import { runBootstrap } from "./commands/bootstrap.js";
+import { runBootstrapInteractive } from "./commands/bootstrap.js";
 import { runCheckGate } from "./commands/check-gate.js";
 import { runDelegate } from "./commands/delegate.js";
 import { runDoctor } from "./commands/doctor.js";
@@ -13,6 +13,7 @@ import { runInit } from "./commands/init.js";
 import { runNewChange } from "./commands/new-change.js";
 import { runSync } from "./commands/sync.js";
 import { runUx } from "./commands/ux.js";
+import { runV2Init, runV2List, runV2New, runV2Verify } from "./commands/v2.js";
 import { runValidate } from "./commands/validate.js";
 
 function readPackageVersion(): string {
@@ -106,11 +107,18 @@ program
 
 program
   .command("bootstrap")
-  .description("Check required upstream SDD engines (specify, openspec, bmad-method) and guide or run installation")
-  .option("--apply", "Execute official install commands for missing engines", false)
+  .description("Check optional SDD engines/scanners and interactively offer to install missing ones ([y/N] in TTY)")
+  .option("--all", "Also check/offer optional security scanners (gitleaks, osv-scanner, trivy, etc.)", false)
+  .option("--apply", "Execute official install commands for all missing tools without prompting", false)
+  .option("--no-prompt", "Disable interactive [y/N] confirmation prompts", false)
   .option("--json", "Output JSON result", false)
-  .action((opts: { apply: boolean; json: boolean }) => {
-    const code = runBootstrap(opts);
+  .action(async (opts: { all: boolean; apply: boolean; prompt: boolean; json: boolean }) => {
+    const code = await runBootstrapInteractive({
+      all: opts.all,
+      apply: opts.apply,
+      noPrompt: !opts.prompt,
+      json: opts.json,
+    });
     process.exitCode = code;
   });
 
@@ -243,6 +251,111 @@ engineCmd
   .action((engine: string, action: string, args: string[] = []) => {
     const code = runEngineAction({ engine, action, args });
     process.exitCode = code;
+  });
+
+const v2Cmd = program
+  .command("v2")
+  .description("Experimental minimal adoption pilot (init --local, 1-file new, executable verify)");
+
+v2Cmd
+  .command("init")
+  .description("Create 1 concise guide file + .specs/ (use --local for untracked git exclude)")
+  .option("--tool <tool>", "Target guide file: agents, claude, or cursor", "agents")
+  .option("--local", "Add untracked paths to .git/info/exclude (refuses tracked files without --force)", false)
+  .option("--force", "Overwrite tracked guide file or existing managed block", false)
+  .option("--dry-run", "Preview without writing files", false)
+  .option("--json", "Output JSON result", false)
+  .action((opts: { tool: string; local: boolean; force: boolean; dryRun: boolean; json: boolean }) => {
+    try {
+      process.exitCode = runV2Init(opts);
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
+  });
+
+v2Cmd
+  .command("new")
+  .description("Create a single-file spec at .specs/<slug>.md")
+  .argument("<slug>", "Lowercase change slug (letters, digits, hyphens)")
+  .option("--trivial", "Create a compact docs/assets-only spec", false)
+  .option("--dry-run", "Preview without writing", false)
+  .option("--force", "Overwrite existing .specs/<slug>.md", false)
+  .option("--json", "Output JSON result", false)
+  .action((slug: string, opts: { trivial: boolean; dryRun: boolean; force: boolean; json: boolean }) => {
+    try {
+      process.exitCode = runV2New({ slug, ...opts });
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
+  });
+
+v2Cmd
+  .command("verify")
+  .description("Verify real git diff, auto-detected/explicit test execution, and native stack scans")
+  .argument("[slug]", "Optional .specs/<slug>.md name")
+  .option("--cmd <cmd>", "Verification command executed with shell: false (supports quoted args)")
+  .option("--save-cmd", "Save --cmd locally in this worktree git-dir (never committed)", false)
+  .option("--no-auto-cmd", "Disable auto-detection of 'npm test' / SDK 'dotnet test'")
+  .option("--scope <scope>", "Diff scope: working (default), staged, or branch")
+  .option("--base <ref>", "Base git ref when using --scope branch (no silent HEAD~1 fallback)")
+  .option("--allow-unverified", "Allow exit 0 when test files changed without running a command", false)
+  .option("--strict", "Deprecated alias (strict verification is now enabled by default)", false)
+  .option("--no-audit", "Skip native dependency scans (npm audit / dotnet-vuln)")
+  .option("--audit-baseline <path>", "JSON baseline of known CVE/GHSA IDs for OSV scanning (fail only on new CVEs)")
+  .option("--pr-summary", "Output Markdown PR summary", false)
+  .option("--json", "Output JSON result", false)
+  .action(
+    (
+      slug: string | undefined,
+      opts: {
+        cmd?: string;
+        saveCmd: boolean;
+        autoCmd: boolean;
+        scope?: string;
+        base?: string;
+        allowUnverified: boolean;
+        strict: boolean;
+        audit: boolean;
+        auditBaseline?: string;
+        prSummary: boolean;
+        json: boolean;
+      },
+    ) => {
+      try {
+        process.exitCode = runV2Verify({
+          ...(slug !== undefined ? { slug } : {}),
+          ...(opts.cmd !== undefined ? { cmd: opts.cmd } : {}),
+          saveCmd: opts.saveCmd,
+          autoCmd: opts.autoCmd,
+          ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
+          ...(opts.base !== undefined ? { base: opts.base } : {}),
+          allowUnverified: opts.allowUnverified && !opts.strict,
+          strict: opts.strict,
+          audit: opts.audit,
+          ...(opts.auditBaseline !== undefined ? { auditBaseline: opts.auditBaseline } : {}),
+          prSummary: opts.prSummary,
+          json: opts.json,
+        });
+      } catch (err) {
+        process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exitCode = 1;
+      }
+    },
+  );
+
+v2Cmd
+  .command("list")
+  .description("List open .specs/*.md files and their last recorded verify status")
+  .option("--json", "Output JSON result", false)
+  .action((opts: { json: boolean }) => {
+    try {
+      process.exitCode = runV2List(opts);
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
   });
 
 program.parse(process.argv);

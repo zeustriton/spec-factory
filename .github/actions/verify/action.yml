@@ -1,0 +1,42 @@
+name: Spec Factory Verify (v2 pilot)
+description: Run spec-factory v2 executable diff + test evidence verification and write a PR summary.
+
+inputs:
+  slug:
+    description: Optional .specs/<slug>.md name
+    required: false
+    default: ""
+  cmd:
+    description: Optional verification command (executed with shell false)
+    required: false
+    default: ""
+  base:
+    description: Base git ref for diff comparison
+    required: false
+    default: "origin/main"
+  no-audit:
+    description: Skip native dependency audits (npm audit / dotnet-vuln)
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Run spec-factory v2 verify
+      shell: bash
+      env:
+        SF_SLUG: ${{ inputs.slug }}
+        SF_CMD: ${{ inputs.cmd }}
+        SF_BASE: ${{ inputs.base }}
+        SF_NO_AUDIT: ${{ inputs.no-audit }}
+      run: |
+        ARGS=(v2 verify --scope branch --base "$SF_BASE" --strict --pr-summary)
+        if [ -n "$SF_SLUG" ]; then ARGS+=("$SF_SLUG"); fi
+        if [ -n "$SF_CMD" ]; then ARGS+=(--cmd "$SF_CMD"); fi
+        if [ "$SF_NO_AUDIT" = "true" ]; then ARGS+=(--no-audit); fi
+        SUMMARY="${RUNNER_TEMP}/sf-summary.md"
+        RC=0
+        node "${GITHUB_ACTION_PATH}/../../../dist/cli/index.js" "${ARGS[@]}" > "$SUMMARY" || RC=$?
+        cat "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"
+        cat "$SUMMARY"
+        exit $RC

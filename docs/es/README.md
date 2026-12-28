@@ -44,6 +44,7 @@
 - **Lanzamiento público en npm (`v1.0.0`):** metadata completa, `publishConfig.access: "public"`, `prepublishOnly`, shebang LF y workflow de provenance (`.github/workflows/release.yml`).
 - **Tiers sin fricción y evidencia real (`v1.1.0`):** `--tier trivial|standard|critical` con guard anti-downgrade en `git diff`, trazabilidad `FR-xxx` (`--strict-trace`), `--verify-cmd` seguro (`shell: false`) y aviso honesto sobre alcance de checks mecánicos.
 - **Perfiles *core-first* y soporte nativo `.NET / Windows` (`v1.2.0`):** `doctor --profile core|security|full` (0 herramientas externas obligatorias), `dotnet-vuln` nativo en `check-gate` (`dotnet list package --vulnerable --include-transitive --format json`), detección de `csharp-ls` y aviso de solo lectura de procesos `codebase-memory-mcp.exe` huérfanos en Windows.
+- **Próximo (`v2.0.0` — simplificación radical):** spec de qué se borra y qué queda en [`docs/v2-0-0-deletion-spec.md`](../v2-0-0-deletion-spec.md) (`init --local`, 1 archivo `.specs/<slug>.md`, `verify` estricto por defecto con `--save-cmd` y `--audit-baseline`, sin wrappers externos).
 
 ## Ahorro de tokens y detección automática de `.NET / C#`
 1. `AGENTS.md` / `CLAUDE.md` se mantienen cortos (**10 líneas** para reglas universales) y piden usar **`codebase-memory-mcp`** antes de hacer búsquedas masivas.

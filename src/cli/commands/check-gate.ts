@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { detectDotnetProject } from "../../adapters/render.js";
-import { runDotnetVulnScan } from "../../core/dotnet.js";
+import { inspectDotnetProjects, runDotnetVulnScan } from "../../core/dotnet.js";
 import { spawnCrossPlatform } from "../../core/platform.js";
 import { type ChangeTier, parseChangeTier } from "./new-change.js";
 
@@ -309,20 +309,31 @@ export function formatOsvParseFailureDetail(stderr: string): string {
 }
 
 export function runDotnetVulnCheck(projectRoot: string): GateCheckResult {
+  const info = inspectDotnetProjects(projectRoot);
+  if (info.style === "legacy-framework") {
+    return {
+      name: "dotnet-vuln",
+      passed: true,
+      detail: `Skipped (legacy .NET Framework: ${info.legacyProjects.join(", ")} — dotnet CLI requires SDK-style .csproj; scan via Visual Studio/MSBuild/NuGet or osv-scanner)`,
+    };
+  }
+
   const scan = runDotnetVulnScan(projectRoot);
   if (scan.kind === "skipped") {
     return { name: "dotnet-vuln", passed: true, detail: `Skipped (${scan.detail})` };
   }
   if (scan.kind === "error") {
     if (scan.message) {
-      const excerpt = sanitizeStderrExcerpt(scan.stderr, 200);
+      const excerpt = sanitizeStderrExcerpt(scan.stderr, 400);
       return {
         name: "dotnet-vuln",
         passed: false,
-        detail: excerpt ? `${sanitizeStderrExcerpt(scan.message, 200)} (stderr: ${excerpt})` : sanitizeStderrExcerpt(scan.message, 200),
+        detail: excerpt
+          ? `${sanitizeStderrExcerpt(scan.message, 400)} (stderr: ${excerpt})`
+          : sanitizeStderrExcerpt(scan.message, 400),
       };
     }
-    const excerpt = sanitizeStderrExcerpt(`${scan.stderr}\n${scan.stdout}`, 200);
+    const excerpt = sanitizeStderrExcerpt(`${scan.stderr}\n${scan.stdout}`, 400);
     if (scan.status !== 0) {
       return {
         name: "dotnet-vuln",

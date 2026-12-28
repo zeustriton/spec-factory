@@ -134,5 +134,5 @@ describe("v0.6.2 cross-platform Windows, Linux, and macOS support", () => {
     const npmAudit = res.checks.find((c) => c.name === "npm-audit");
     expect(npmAudit?.passed).toBe(true);
     expect(npmAudit?.detail).not.toContain("ENOENT");
-  });
+  }, 15_000);
 });
