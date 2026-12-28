@@ -122,19 +122,35 @@ program
 
 program
   .command("check-gate")
-  .description("Mechanically verify required spec, plan, tasks, handoff, independent QA PASS, OWASP APPROVED, placeholders, npm audit, and osv-scanner")
+  .description("Mechanically verify contracts, tier safety, independent QA PASS, OWASP APPROVED, traceability, placeholders, npm audit, and osv-scanner")
   .argument("<path>", "Path to spec or change directory (e.g. changes/my-change)")
+  .option("--tier <tier>", "Override risk tier: trivial, standard, or critical")
+  .option("--strict-trace", "Require every FR-xxx requirement to appear in qa-report.md", false)
+  .option("--verify-cmd <cmd>", "Run an explicit verification command with shell: false (e.g. \"npm test\")")
   .option("--no-audit", "Skip live 'npm audit --omit=dev' and 'osv-scanner' checks")
   .option("--json", "Output JSON result", false)
-  .action((targetDir: string, opts: { audit: boolean; json: boolean }) => {
-    const code = runCheckGate({ targetDir, audit: opts.audit, json: opts.json });
-    process.exitCode = code;
+  .action((targetDir: string, opts: { tier?: string; strictTrace: boolean; verifyCmd?: string; audit: boolean; json: boolean }) => {
+    try {
+      const code = runCheckGate({
+        targetDir,
+        ...(opts.tier !== undefined ? { tier: opts.tier } : {}),
+        strictTrace: opts.strictTrace,
+        ...(opts.verifyCmd !== undefined ? { verifyCmd: opts.verifyCmd } : {}),
+        audit: opts.audit,
+        json: opts.json,
+      });
+      process.exitCode = code;
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
   });
 
 program
   .command("new-change")
   .description("Scaffold a brownfield change directory under changes/<slug>/")
   .argument("<slug>", "Change identifier (lowercase letters, digits, hyphens)")
+  .option("--tier <tier>", "Risk tier: trivial (2-file docs fast lane), standard (default), or critical", "standard")
   .option("--skip-specs", "Mark delta-spec.md with skip_specs: true for pure refactors/docs", false)
   .option("--with-ux", "Also scaffold changes/<slug>/ux-spec.md (UI states + WCAG 2.2 AA checklist)", false)
   .option("--dry-run", "Preview files without writing", false)
@@ -143,7 +159,7 @@ program
   .action(
     (
       slug: string,
-      opts: { skipSpecs: boolean; withUx: boolean; dryRun: boolean; force: boolean; json: boolean },
+      opts: { tier: string; skipSpecs: boolean; withUx: boolean; dryRun: boolean; force: boolean; json: boolean },
     ) => {
       try {
         const code = runNewChange({ slug, ...opts });

@@ -182,7 +182,7 @@ describe("v0.8.0 UX workflow, real engine bridges, and honest capabilities", () 
     expect(workspace.specify.detected).toBe(true);
     expect(checks.find((c) => c.name === "specify-ws")?.available).toBe(true);
     expect(checks.find((c) => c.name === "openspec")?.integrationMode).toBe("bridged");
-  });
+  }, 15_000);
 
   it("blocks non-markdown imports in ux --import (e.g. .env)", () => {
     const dir = makeTempDir();

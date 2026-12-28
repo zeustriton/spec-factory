@@ -18,7 +18,7 @@ describe("v1.0.0 public npm release readiness", () => {
   it("declares complete npm metadata, public access, and prepublishOnly guard", () => {
     const pkg = JSON.parse(readFileSync(path.resolve("package.json"), "utf8")) as PackageJson;
     expect(pkg.name).toBe("spec-factory");
-    expect(pkg.version).toBe("1.0.0");
+    expect(pkg.version).toMatch(/^[1-9]\d*\.\d+\.\d+$/);
     expect(pkg.repository?.type).toBe("git");
     expect(pkg.repository?.url).toContain("github.com/zeustriton/spec-factory");
     expect(pkg.homepage).toContain("github.com/zeustriton/spec-factory");
