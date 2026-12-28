@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { runDoctor } from "./commands/doctor.js";
 import { runInit } from "./commands/init.js";
+import { runNewChange } from "./commands/new-change.js";
 import { runSync } from "./commands/sync.js";
 import { runValidate } from "./commands/validate.js";
 
@@ -88,5 +89,28 @@ program
     const code = runDoctor({ json: opts.json });
     process.exitCode = code;
   });
+
+program
+  .command("new-change")
+  .description("Scaffold a brownfield change directory under changes/<slug>/")
+  .argument("<slug>", "Change identifier (lowercase letters, digits, hyphens)")
+  .option("--skip-specs", "Mark delta-spec.md with skip_specs: true for pure refactors/docs", false)
+  .option("--dry-run", "Preview files without writing", false)
+  .option("--force", "Overwrite existing files in changes/<slug>/", false)
+  .option("--json", "Output JSON result", false)
+  .action(
+    (
+      slug: string,
+      opts: { skipSpecs: boolean; dryRun: boolean; force: boolean; json: boolean },
+    ) => {
+      try {
+        const code = runNewChange({ slug, ...opts });
+        process.exitCode = code;
+      } catch (err) {
+        process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exitCode = 1;
+      }
+    },
+  );
 
 program.parse(process.argv);
