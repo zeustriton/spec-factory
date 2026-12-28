@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
+import { runBootstrap } from "./commands/bootstrap.js";
 import { runCheckGate } from "./commands/check-gate.js";
+import { runDelegate } from "./commands/delegate.js";
 import { runDoctor } from "./commands/doctor.js";
 import { runInit } from "./commands/init.js";
 import { runNewChange } from "./commands/new-change.js";
@@ -88,6 +90,27 @@ program
   .option("--json", "Output JSON result", false)
   .action((opts: { json: boolean }) => {
     const code = runDoctor({ json: opts.json });
+    process.exitCode = code;
+  });
+
+program
+  .command("bootstrap")
+  .description("Check required upstream SDD engines (specify, openspec, bmad-method) and guide or run installation")
+  .option("--apply", "Execute official install commands for missing engines", false)
+  .option("--json", "Output JSON result", false)
+  .action((opts: { apply: boolean; json: boolean }) => {
+    const code = runBootstrap(opts);
+    process.exitCode = code;
+  });
+
+program
+  .command("delegate")
+  .description("Delegate directly to an installed upstream engine (specify, openspec, bmad-method)")
+  .argument("<engine>", "Engine id: specify, openspec, or bmad-method")
+  .argument("[args...]", "Arguments forwarded directly to the upstream CLI")
+  .allowUnknownOption(true)
+  .action((engine: string, args: string[] = []) => {
+    const code = runDelegate({ engine, args });
     process.exitCode = code;
   });
 

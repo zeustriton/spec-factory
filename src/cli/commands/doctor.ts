@@ -1,16 +1,22 @@
 import { spawnSync } from "node:child_process";
+import { MCP_TOOLS, SECURITY_SCANNERS, UPSTREAM_ENGINES } from "../../core/engines.js";
 
 export interface DoctorCheck {
   name: string;
+  group: "runtime" | "engine" | "mcp" | "harness" | "scanner";
   available: boolean;
   detail: string;
+  installHint?: string;
 }
 
 export interface DoctorOptions {
   json?: boolean;
 }
 
-function checkCommand(command: string, args: string[] = ["--version"]): { available: boolean; detail: string } {
+export function probeCommand(
+  command: string,
+  args: string[] = ["--version"],
+): { available: boolean; detail: string } {
   const result = spawnSync(command, args, { encoding: "utf8", timeout: 5000 });
   if (result.error || result.status !== 0) {
     return { available: false, detail: "not found on PATH" };
@@ -19,36 +25,77 @@ function checkCommand(command: string, args: string[] = ["--version"]): { availa
   return { available: true, detail: firstLine.slice(0, 80) };
 }
 
-export function runDoctor(options: DoctorOptions = {}): number {
+export function collectDoctorChecks(): DoctorCheck[] {
   const nodeMajor = Number.parseInt(process.versions.node.split(".")[0] ?? "0", 10);
   const checks: DoctorCheck[] = [
     {
       name: "node",
+      group: "runtime",
       available: nodeMajor >= 20,
       detail: `v${process.versions.node}${nodeMajor >= 20 ? "" : " (requires >=20)"}`,
     },
-    { name: "git", ...checkCommand("git") },
-    { name: "claude", ...checkCommand("claude") },
-    { name: "opencode", ...checkCommand("opencode") },
-    { name: "codex", ...checkCommand("codex") },
-    { name: "cursor", ...checkCommand("cursor") },
-    { name: "orca", ...checkCommand("orca") },
-    { name: "gitleaks", ...checkCommand("gitleaks", ["version"]) },
-    { name: "semgrep", ...checkCommand("semgrep") },
-    { name: "k6", ...checkCommand("k6", ["version"]) },
+    { name: "git", group: "runtime", ...probeCommand("git") },
   ];
 
-  const nodeOk = nodeMajor >= 20;
+  for (const engine of UPSTREAM_ENGINES) {
+    const probe = probeCommand(engine.command, engine.versionArgs);
+    checks.push({
+      name: engine.id,
+      group: "engine",
+      ...probe,
+      ...(probe.available ? {} : { installHint: engine.installCommand }),
+    });
+  }
+
+  for (const harness of ["claude", "opencode", "codex", "cursor", "orca"] as const) {
+    checks.push({ name: harness, group: "harness", ...probeCommand(harness) });
+  }
+
+  for (const mcp of MCP_TOOLS) {
+    const probe = probeCommand(mcp.command, mcp.versionArgs);
+    checks.push({
+      name: mcp.id,
+      group: "mcp",
+      ...probe,
+      ...(probe.available ? {} : { installHint: mcp.installCommand }),
+    });
+  }
+
+  for (const scanner of SECURITY_SCANNERS) {
+    const probe = probeCommand(scanner.command, scanner.versionArgs);
+    checks.push({
+      name: scanner.id,
+      group: "scanner",
+      ...probe,
+      ...(probe.available ? {} : { installHint: scanner.installCommand }),
+    });
+  }
+
+  return checks;
+}
+
+export function runDoctor(options: DoctorOptions = {}): number {
+  const checks = collectDoctorChecks();
+  const nodeOk = checks.find((c) => c.name === "node")?.available ?? false;
 
   if (options.json) {
-    process.stdout.write(
-      `${JSON.stringify({ command: "doctor", ok: nodeOk, checks }, null, 2)}\n`,
-    );
+    process.stdout.write(`${JSON.stringify({ command: "doctor", ok: nodeOk, checks }, null, 2)}\n`);
   } else {
     process.stdout.write("spec-factory doctor\n");
-    for (const check of checks) {
-      const icon = check.available ? "OK" : "--";
-      process.stdout.write(`  [${icon}] ${check.name.padEnd(10)} ${check.detail}\n`);
+    const sections: Array<{ group: DoctorCheck["group"]; title: string }> = [
+      { group: "runtime", title: "Runtime" },
+      { group: "engine", title: "Upstream SDD Engines (orchestrated)" },
+      { group: "mcp", title: "MCP & Codebase Intelligence" },
+      { group: "harness", title: "AI Coding Harnesses" },
+      { group: "scanner", title: "Security & Perf Scanners" },
+    ];
+    for (const section of sections) {
+      process.stdout.write(`\n${section.title}:\n`);
+      for (const check of checks.filter((c) => c.group === section.group)) {
+        const icon = check.available ? "OK" : "--";
+        const hint = check.installHint ? `  -> install: ${check.installHint}` : "";
+        process.stdout.write(`  [${icon}] ${check.name.padEnd(13)} ${check.detail}${hint}\n`);
+      }
     }
   }
 
