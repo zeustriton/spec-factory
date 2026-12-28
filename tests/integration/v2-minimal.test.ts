@@ -7,10 +7,12 @@ import { runBootstrapInteractive, isAffirmativeAnswer } from "../../src/cli/comm
 import { runDotnetVulnCheck } from "../../src/cli/commands/check-gate.js";
 import {
   detectDefaultVerifyCommand,
+  evaluateOsvWithBaseline,
   evaluateV2Verify,
   getChangedFilesForVerify,
   isLogicSourceFile,
   isTestFile,
+  parseAuditBaseline,
   parseV2Scope,
   readSavedVerifyCommand,
   runV2Init,
@@ -364,5 +366,57 @@ describe("v2 minimal adoption pilot (hardened after OpenCode/DeepSeek dogfooding
     const codeYes = await runBootstrapInteractive({ probeFn: probeMissing, confirmFn: confirmYes });
     expect(codeYes).toBe(0);
     expect(spawnSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats missing optional scanners as informational (exit 0) and supports baseline-aware OSV audits", async () => {
+    // All engines present, all optional scanners missing -> exit 0 (not exit 2!)
+    const engineOnly = (cmd: string) => ({
+      available: cmd === "specify" || cmd === "openspec" || cmd === "bmad-method",
+      detail: "mock",
+    });
+    const code = await runBootstrapInteractive({ all: true, noPrompt: true, probeFn: engineOnly });
+    expect(code).toBe(0);
+
+    // Baseline parsing & validation
+    expect(() => parseAuditBaseline("[]")).toThrow(/Invalid audit baseline/);
+    expect(() => parseAuditBaseline('{"ignoreIds":[123]}')).toThrow(/non-empty string/);
+    const baseline = parseAuditBaseline(JSON.stringify({ ignoreIds: ["GHSA-5crp-9r3c-p9vr"] }));
+
+    const sampleOsv = JSON.stringify({
+      results: [
+        {
+          packages: [
+            {
+              package: { name: "Newtonsoft.Json" },
+              vulnerabilities: [{ id: "GHSA-5crp-9r3c-p9vr" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(evaluateOsvWithBaseline(sampleOsv, baseline).passed).toBe(true);
+    expect(evaluateOsvWithBaseline(sampleOsv, baseline).detail).toContain("1 known pre-existing in baseline");
+
+    const sampleWithNew = JSON.stringify({
+      results: [
+        {
+          packages: [
+            {
+              package: { name: "Newtonsoft.Json" },
+              vulnerabilities: [{ id: "GHSA-5crp-9r3c-p9vr" }],
+            },
+            {
+              package: { name: "Azure.Identity" },
+              vulnerabilities: [{ id: "GHSA-5mfx-4wcx-rv27" }],
+            },
+          ],
+        },
+      ],
+    });
+    const failed = evaluateOsvWithBaseline(sampleWithNew, baseline);
+    expect(failed.passed).toBe(false);
+    expect(failed.detail).toContain("1 new vulnerability");
+    expect(failed.detail).toContain("GHSA-5mfx-4wcx-rv27");
+    expect(failed.detail).toContain("1 in baseline");
   });
 });

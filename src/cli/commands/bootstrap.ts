@@ -13,6 +13,7 @@ export interface BootstrapItem {
   id: string;
   displayName: string;
   installed: boolean;
+  required: boolean;
   installCommand: string;
   action: "already-installed" | "missing" | "installed" | "skipped" | "failed";
 }
@@ -45,6 +46,7 @@ export function evaluateBootstrap(
       id: tool.id,
       displayName: tool.displayName,
       installed: status.available,
+      required: tool.required,
       installCommand: getInstallHintForPlatform(tool),
       action: status.available ? "already-installed" : "missing",
     };
@@ -64,24 +66,28 @@ function installTool(spec: ExternalToolSpec, asJson: boolean): boolean {
 
 function printBootstrapReport(items: BootstrapItem[], apply: boolean, asJson: boolean, prompted: boolean): number {
   const remainingMissing = items.filter((i) => !i.installed);
+  const missingRequired = remainingMissing.filter((i) => i.required);
   const failed = items.some((i) => i.action === "failed");
-  const exitCode = remainingMissing.length === 0 ? 0 : failed || apply ? 1 : 2;
+  const exitCode = failed ? 1 : missingRequired.length === 0 ? 0 : apply ? 1 : 2;
 
   if (asJson) {
     process.stdout.write(
-      `${JSON.stringify({ command: "bootstrap", apply, prompted, ok: remainingMissing.length === 0, items }, null, 2)}\n`,
+      `${JSON.stringify({ command: "bootstrap", apply, prompted, ok: missingRequired.length === 0 && !failed, items }, null, 2)}\n`,
     );
   } else {
     process.stdout.write("spec-factory bootstrap — Tools Check\n");
     for (const item of items) {
+      const optTag = item.required ? "" : " (optional)";
       process.stdout.write(
-        `  [${item.action.padEnd(17)}] ${item.displayName.padEnd(19)} ${item.installed ? "ready" : `-> ${item.installCommand}`}\n`,
+        `  [${item.action.padEnd(17)}] ${(item.displayName + optTag).padEnd(30)} ${item.installed ? "ready" : `-> ${item.installCommand}`}\n`,
       );
     }
-    if (!apply && !prompted && remainingMissing.length > 0) {
+    if (!apply && !prompted && missingRequired.length > 0) {
       process.stdout.write(
         "\nRun 'spec-factory bootstrap --apply' to install missing tools (or run interactively in a TTY for [y/N] prompts).\n",
       );
+    } else if (!apply && !prompted && remainingMissing.length > 0) {
+      process.stdout.write("\nAll checked engine targets are ready; missing scanners above are optional/informational.\n");
     }
   }
 

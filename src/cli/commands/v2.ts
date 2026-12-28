@@ -536,6 +536,91 @@ function runNativeNpmAudit(projectRoot: string): GateCheckResult {
   }
 }
 
+export interface AuditBaseline {
+  ignoreIds: Set<string>;
+}
+
+export function parseAuditBaseline(raw: string): AuditBaseline {
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Invalid audit baseline JSON (expected object with ignoreIds array)");
+  }
+  const obj = parsed as { ignoreIds?: unknown };
+  if (obj.ignoreIds !== undefined && !Array.isArray(obj.ignoreIds)) {
+    throw new Error("Invalid audit baseline JSON (ignoreIds must be an array of strings)");
+  }
+  const ignoreIds = new Set<string>();
+  for (const item of obj.ignoreIds ?? []) {
+    if (typeof item !== "string" || !item.trim()) {
+      throw new Error("Invalid audit baseline JSON (each ignoreIds entry must be a non-empty string)");
+    }
+    ignoreIds.add(item.trim().toLowerCase());
+  }
+  return { ignoreIds };
+}
+
+export function evaluateOsvWithBaseline(rawJson: string, baseline?: AuditBaseline): GateCheckResult {
+  const parsed = JSON.parse(rawJson || "{}") as {
+    results?: Array<{
+      packages?: Array<{
+        package?: { name?: string };
+        vulnerabilities?: Array<{ id?: string; aliases?: string[] }>;
+      }>;
+    }>;
+  };
+  const newVulns: string[] = [];
+  const baselinedVulns: string[] = [];
+  for (const res of parsed.results ?? []) {
+    for (const pkg of res.packages ?? []) {
+      for (const v of pkg.vulnerabilities ?? []) {
+        const id = (v.id ?? "UNKNOWN").trim();
+        const keys = [id, ...(v.aliases ?? [])].map((k) => k.trim().toLowerCase());
+        const isIgnored = baseline ? keys.some((k) => baseline.ignoreIds.has(k)) : false;
+        if (isIgnored) {
+          baselinedVulns.push(id);
+        } else {
+          newVulns.push(pkg.package?.name ? `${id} (${pkg.package.name})` : id);
+        }
+      }
+    }
+  }
+  if (newVulns.length > 0) {
+    return {
+      name: "osv-scanner",
+      passed: false,
+      detail: `Found ${newVulns.length} new vulnerability(ies): ${newVulns.slice(0, 6).join(", ")}${baselinedVulns.length > 0 ? ` (${baselinedVulns.length} in baseline)` : ""}`,
+    };
+  }
+  return {
+    name: "osv-scanner",
+    passed: true,
+    detail:
+      baselinedVulns.length > 0
+        ? `0 new vulnerabilities (${baselinedVulns.length} known pre-existing in baseline)`
+        : "0 known vulnerabilities (OSV)",
+  };
+}
+
+function runBaselinedOsvCheck(projectRoot: string, baseline?: AuditBaseline): GateCheckResult {
+  const proc = spawnCrossPlatform(
+    "osv-scanner",
+    ["scan", "source", "--format=json", "--allow-no-lockfiles", "-r", projectRoot],
+    { cwd: projectRoot, encoding: "utf8", timeout: 30_000, maxBuffer: 10 * 1024 * 1024 },
+  );
+  if (proc.error) {
+    const code = (proc.error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      return { name: "osv-scanner", passed: true, detail: "Skipped (osv-scanner not installed on PATH)" };
+    }
+    return { name: "osv-scanner", passed: false, detail: `Failed to execute osv-scanner: ${proc.error.message}` };
+  }
+  try {
+    return evaluateOsvWithBaseline(proc.stdout || "{}", baseline);
+  } catch {
+    return { name: "osv-scanner", passed: false, detail: "Unable to parse JSON output from 'osv-scanner'" };
+  }
+}
+
 export interface V2VerifyOptions {
   slug?: string;
   cmd?: string;
@@ -546,6 +631,7 @@ export interface V2VerifyOptions {
   allowUnverified?: boolean;
   strict?: boolean;
   audit?: boolean;
+  auditBaseline?: string;
   prSummary?: boolean;
   json?: boolean;
   targetDir?: string;
@@ -709,11 +795,22 @@ export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult 
   }
 
   if (options.audit !== false) {
+    let baseline: AuditBaseline | undefined;
+    if (options.auditBaseline) {
+      const baselinePath = path.resolve(root, options.auditBaseline);
+      if (!existsSync(baselinePath)) {
+        throw new Error(`Audit baseline file not found: ${options.auditBaseline}`);
+      }
+      baseline = parseAuditBaseline(readFileSync(baselinePath, "utf8"));
+    }
     if (existsSync(path.join(root, "package-lock.json"))) {
       checks.push(runNativeNpmAudit(root));
     }
     if (detectDotnetProject(root)) {
       checks.push(runDotnetVulnCheck(root));
+    }
+    if (baseline) {
+      checks.push(runBaselinedOsvCheck(root, baseline));
     }
   }
 

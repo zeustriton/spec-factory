@@ -212,6 +212,7 @@ Shared templates (12 total) live once under `.spec-factory/templates/` (source: 
 - [x] **v1.0.0** — Public npm release preparation (`publishConfig`, `prepublishOnly`, LF shebang, provenance `.github/workflows/release.yml`, tarball verification)
 - [x] **v1.1.0** — Zero-friction risk tiers (`trivial`/`standard`/`critical` with anti-downgrade guard), `FR-xxx` traceability (`--strict-trace`), safe `--verify-cmd`, and honest business-logic disclaimer
 - [x] **v1.2.0** — Core-first `doctor --profile core|security|full` (0 external tools required), native `.NET` NuGet vulnerability check (`dotnet-vuln`), `csharp-ls` probe, and read-only Windows `codebase-memory-mcp.exe` orphan PID check
+- [ ] **v2.0.0** — Lean zero-noise core (`init --local`, 1-file `.specs/<slug>.md`, strict-by-default `verify --save-cmd --audit-baseline`, removal of heavy scaffolding & upstream engine wrappers — see [`docs/v2-0-0-deletion-spec.md`](./docs/v2-0-0-deletion-spec.md))
 
 ---
 

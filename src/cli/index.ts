@@ -303,6 +303,7 @@ v2Cmd
   .option("--allow-unverified", "Allow exit 0 when test files changed without running a command", false)
   .option("--strict", "Deprecated alias (strict verification is now enabled by default)", false)
   .option("--no-audit", "Skip native dependency scans (npm audit / dotnet-vuln)")
+  .option("--audit-baseline <path>", "JSON baseline of known CVE/GHSA IDs for OSV scanning (fail only on new CVEs)")
   .option("--pr-summary", "Output Markdown PR summary", false)
   .option("--json", "Output JSON result", false)
   .action(
@@ -317,6 +318,7 @@ v2Cmd
         allowUnverified: boolean;
         strict: boolean;
         audit: boolean;
+        auditBaseline?: string;
         prSummary: boolean;
         json: boolean;
       },
@@ -332,6 +334,7 @@ v2Cmd
           allowUnverified: opts.allowUnverified && !opts.strict,
           strict: opts.strict,
           audit: opts.audit,
+          ...(opts.auditBaseline !== undefined ? { auditBaseline: opts.auditBaseline } : {}),
           prSummary: opts.prSummary,
           json: opts.json,
         });
