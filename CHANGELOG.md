@@ -2,6 +2,17 @@
 
 All notable changes to `spec-factory` are documented here.
 
+## [0.6.2] - 2026-12-28
+### Added
+- **Cross-platform process helper (`src/core/platform.ts`):** safe Windows `.cmd`/`.bat` and `npm` execution with `shell: false` (invokes `process.execPath` directly for `npm-cli.js` and npm-generated JS shims; rejects unsafe `cmd.exe` metacharacters before any `ComSpec` fallback).
+- **OS-aware install hints (`src/core/engines.ts`):** added `installHints` (`macos`, `linux`, `windows`) and `getInstallHintForPlatform()` for `SECURITY_SCANNERS` and `MCP_TOOLS`, surfaced by `doctor`.
+- **Windows CI matrix (`.github/workflows/ci.yml`):** expanded verification to `ubuntu-latest` and `windows-latest` across Node `20` and `22` (`shell: bash` for the `changes/*/` gate loop).
+
+### Fixed
+- **Windows CRLF drift in `validate` & `sync`:** normalized `\r\n` → `\n` in `sha256()` (`src/fs/fingerprint.ts`) and managed-block equality checks (`src/fs/writer.ts`) so repos checked out with `core.autocrlf=true` no longer fail drift checks.
+- **CLI subprocess execution on Windows:** routed `check-gate.ts`, `bootstrap.ts`, `delegate.ts`, and `doctor.ts` through `spawnCrossPlatform` so `npm audit` and npm-installed CLIs (`openspec`, `bmad-method`) run reliably without `ENOENT` or `shell: true`.
+- **`MCP_TOOLS` metadata hygiene:** made `ExternalToolSpec.installArgs` optional, removed misleading `npm install -g codebase-memory-mcp` args, and removed `--version` from `semgrep-mcp` `installArgs`.
+
 ## [0.6.1] - 2026-12-28
 ### Fixed
 - **CI green:** tracked `.spec-factory/templates/handoff.md` and expanded CI matrix to Node `20` & `22` (plus `npm audit --omit=dev`).

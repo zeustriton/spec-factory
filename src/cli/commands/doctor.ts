@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { MCP_TOOLS, SECURITY_SCANNERS, UPSTREAM_ENGINES } from "../../core/engines.js";
+import { getInstallHintForPlatform, MCP_TOOLS, SECURITY_SCANNERS, UPSTREAM_ENGINES } from "../../core/engines.js";
+import { spawnCrossPlatform } from "../../core/platform.js";
 
 export interface DoctorCheck {
   name: string;
@@ -17,7 +17,7 @@ export function probeCommand(
   command: string,
   args: string[] = ["--version"],
 ): { available: boolean; detail: string } {
-  const result = spawnSync(command, args, { encoding: "utf8", timeout: 5000 });
+  const result = spawnCrossPlatform(command, args, { encoding: "utf8", timeout: 5000 });
   if (result.error || result.status !== 0) {
     return { available: false, detail: "not found on PATH" };
   }
@@ -43,7 +43,7 @@ export function collectDoctorChecks(): DoctorCheck[] {
       name: engine.id,
       group: "engine",
       ...probe,
-      ...(probe.available ? {} : { installHint: engine.installCommand }),
+      ...(probe.available ? {} : { installHint: getInstallHintForPlatform(engine) }),
     });
   }
 
@@ -57,7 +57,7 @@ export function collectDoctorChecks(): DoctorCheck[] {
       name: mcp.id,
       group: "mcp",
       ...probe,
-      ...(probe.available ? {} : { installHint: mcp.installCommand }),
+      ...(probe.available ? {} : { installHint: getInstallHintForPlatform(mcp) }),
     });
   }
 
@@ -67,7 +67,7 @@ export function collectDoctorChecks(): DoctorCheck[] {
       name: scanner.id,
       group: "scanner",
       ...probe,
-      ...(probe.available ? {} : { installHint: scanner.installCommand }),
+      ...(probe.available ? {} : { installHint: getInstallHintForPlatform(scanner) }),
     });
   }
 

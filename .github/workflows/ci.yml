@@ -15,11 +15,12 @@ concurrency:
 
 jobs:
   verify:
-    name: Build, Test, Validate & Gates (Node ${{ matrix.node-version }})
-    runs-on: ubuntu-latest
+    name: Build, Test, Validate & Gates (${{ matrix.os }}, Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: ["ubuntu-latest", "windows-latest"]
         node-version: ["20", "22"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -45,6 +46,7 @@ jobs:
         run: node dist/cli/index.js validate
 
       - name: Enforce spec-factory gate on tracked changes
+        shell: bash
         run: |
           for dir in changes/*/; do
             if [ -d "$dir" ]; then

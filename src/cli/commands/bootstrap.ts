@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { type ExternalToolSpec, UPSTREAM_ENGINES } from "../../core/engines.js";
+import { type ExternalToolSpec, getInstallHintForPlatform, UPSTREAM_ENGINES } from "../../core/engines.js";
+import { spawnCrossPlatform } from "../../core/platform.js";
 import { probeCommand } from "./doctor.js";
 
 export interface BootstrapItem {
@@ -26,7 +26,7 @@ export function evaluateBootstrap(
       id: tool.id,
       displayName: tool.displayName,
       installed: status.available,
-      installCommand: tool.installCommand,
+      installCommand: getInstallHintForPlatform(tool),
       action: status.available ? "already-installed" : "missing",
     };
   });
@@ -44,13 +44,13 @@ export function runBootstrap(options: BootstrapOptions = {}): number {
     for (const item of missing) {
       const spec = UPSTREAM_ENGINES.find((e) => e.id === item.id);
       if (!spec) continue;
-      const [bin, ...args] = spec.installArgs;
+      const [bin, ...args] = spec.installArgs ?? [];
       if (!bin) continue;
 
       if (!asJson) {
         process.stdout.write(`Installing ${spec.displayName}: ${spec.installCommand}\n`);
       }
-      const res = spawnSync(bin, args, { stdio: asJson ? "pipe" : "inherit", timeout: 180_000 });
+      const res = spawnCrossPlatform(bin, args, { stdio: asJson ? "pipe" : "inherit", timeout: 180_000 });
       if (!res.error && res.status === 0) {
         item.installed = true;
         item.action = "installed";

@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { ALL_ENGINE_IDS, findEngineById } from "../../core/engines.js";
+import { ALL_ENGINE_IDS, findEngineById, getInstallHintForPlatform } from "../../core/engines.js";
+import { spawnCrossPlatform } from "../../core/platform.js";
 import { probeCommand } from "./doctor.js";
 
 export interface DelegateOptions {
@@ -22,15 +22,14 @@ export function runDelegate(options: DelegateOptions): number {
   if (!check.available) {
     process.stderr.write(
       `Error: '${spec.displayName}' (${spec.command}) is not installed on PATH.\n` +
-        `Install it with:\n  ${spec.installCommand}\n` +
+        `Install it with:\n  ${getInstallHintForPlatform(spec)}\n` +
         `Or run: spec-factory bootstrap --apply\n`,
     );
     return 1;
   }
 
-  const result = spawnSync(spec.command, options.args, {
+  const result = spawnCrossPlatform(spec.command, options.args, {
     stdio: "inherit",
-    shell: false,
   });
 
   if (result.error) {

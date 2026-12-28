@@ -69,7 +69,10 @@ export function applyPlannedFiles(
           writeFileSync(fullPath, nextContent, "utf8");
         }
         results.push({ relativePath: file.relativePath, action: "create" });
-      } else if (existingRaw === nextContent) {
+      } else if (
+        existingRaw !== null &&
+        existingRaw.replace(/\r\n/g, "\n") === nextContent.replace(/\r\n/g, "\n")
+      ) {
         results.push({ relativePath: file.relativePath, action: "unchanged" });
       } else {
         if (!dryRun) {

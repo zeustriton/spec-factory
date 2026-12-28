@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { spawnCrossPlatform } from "../../core/platform.js";
 
 export interface GateCheckResult {
   name: string;
@@ -99,7 +99,7 @@ function runNpmAuditCheck(projectRoot: string): GateCheckResult {
     return { name: "npm-audit", passed: true, detail: "Skipped (no package-lock.json in project root)" };
   }
 
-  const proc = spawnSync("npm", ["audit", "--omit=dev", "--json"], {
+  const proc = spawnCrossPlatform("npm", ["audit", "--omit=dev", "--json"], {
     cwd: projectRoot,
     encoding: "utf8",
     timeout: 30_000,
@@ -140,13 +140,12 @@ interface OsvScanOutput {
 }
 
 function runOsvScannerCheck(projectRoot: string): GateCheckResult {
-  const proc = spawnSync(
+  const proc = spawnCrossPlatform(
     "osv-scanner",
     ["scan", "source", "--format=json", "--allow-no-lockfiles", "-r", projectRoot],
     {
       cwd: projectRoot,
       encoding: "utf8",
-      shell: false,
       timeout: 30_000,
     },
   );

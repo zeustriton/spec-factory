@@ -14,7 +14,8 @@ export interface FileManifest {
 }
 
 export function sha256(content: string): string {
-  return createHash("sha256").update(content, "utf8").digest("hex");
+  const normalized = content.replace(/\r\n/g, "\n");
+  return createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 
 export function readManifest(targetDir: string): FileManifest | null {
