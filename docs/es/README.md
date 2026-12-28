@@ -2,7 +2,7 @@
   <img src="../../assets/banner.svg" alt="Spec Factory — Software Factory de IA híbrida y security-first" width="100%"/>
 </p>
 
-# Spec Factory (Guía en Español) — v0.8.0
+# Spec Factory (Guía en Español) — v1.0.0
 
 **Software Factory de IA híbrida (greenfield + brownfield), *security-first*, eficiente en tokens y multi-stack.**
 
@@ -27,7 +27,7 @@
 | **`verifier-qa`** | `verify` | Revisión en **sesión independiente** (`PASS` / `FAIL`) con evidencia verificada |
 | **`security-release`** | `release` | Gate **OWASP Top 10:2025 + LLM Top 10 v2.0 + ASVS v5.0 + API Security + AISVS**, `gitleaks`/`semgrep`/`osv-scanner` y archive |
 
-## Comandos principales (v0.8.0)
+## Comandos principales (v1.0.0)
 - `spec-factory init --tools all --mode hybrid --with-hooks` — Instala adaptadores y hooks pre-commit (`gitleaks v8.30.1` + `semgrep v1.190.0`). Preflight transaccional y **detección automática de repos `.NET / C#`** (`*.sln`, `*.slnx`, `*.csproj`).
 - `spec-factory new-change <slug> [--with-ux]` — Crea la carpeta brownfield `changes/<slug>/` (con `--with-ux` agrega [`ux-spec.md`](../../core/templates/ux-spec.md) bajo demanda).
 - `spec-factory ux <slug> [--from-bmad | --import <ruta.md>]` — Crea o importa `ux-spec.md` desde `_bmad-output/` con validación segura (solo `.md`/`.markdown`, confinado dentro del repo).
@@ -37,10 +37,11 @@
 - `spec-factory doctor` — Reporta motores SDD con modo honesto (`[bridged]` / `[passthrough]`), artefactos del workspace (`.specify/`, `speckit-*`, `openspec/`, `_bmad-output/`), MCP y escáneres con hints multi-OS (`winget`/`scoop`/`brew`).
 - `spec-factory bootstrap [--apply]` y `spec-factory delegate <engine>` — Orquesta `specify`, `openspec` y `bmad-method`.
 
-## Novedades clave (`v0.6.2` → `v0.8.0`)
+## Novedades clave (`v0.6.2` → `v1.0.0`)
 - **Multiplataforma Windows + Linux + macOS (`v0.6.2`):** ejecución segura de shims `.cmd` y `npm-cli.js` (`shell: false`), normalización CRLF → LF en hashes SHA-256 (sin falso drift con `core.autocrlf=true`) y CI en `ubuntu-latest` + `windows-latest` × Node `20`/`22`.
 - **Endurecimiento (`v0.7.0`):** preflight transaccional en `init`/`sync`/`new-change`, job dedicado de `gitleaks` en CI (`v3.0.0` SHA-pinned), filtro estricto `status: draft` y diagnóstico truncado de `stderr` en `osv-scanner`.
-- **UX real y puentes de motor (`v0.8.0`):** [`core/templates/ux-spec.md`](../../core/templates/ux-spec.md) (12º template, 0 tokens extra en repos backend/CLI), `ux`, `archive`, `engine run` y detección de artefactos locales en `doctor`. **81/81 tests pasando**, CI **5/5 verde**.
+- **UX real y puentes de motor (`v0.8.0`):** [`core/templates/ux-spec.md`](../../core/templates/ux-spec.md) (12º template, 0 tokens extra en repos backend/CLI), `ux`, `archive`, `engine run` y detección de artefactos locales en `doctor`.
+- **Lanzamiento público en npm (`v1.0.0`):** metadata completa, `publishConfig.access: "public"`, `prepublishOnly`, shebang LF y workflow de provenance (`.github/workflows/release.yml`). **85/85 tests pasando**, CI **5/5 verde**.
 
 ## Ahorro de tokens y detección automática de `.NET / C#`
 1. `AGENTS.md` / `CLAUDE.md` se mantienen cortos (**10 líneas** para reglas universales) y piden usar **`codebase-memory-mcp`** antes de hacer búsquedas masivas.

@@ -1,9 +1,20 @@
 {
   "name": "spec-factory",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "description": "Hybrid (greenfield + brownfield), security-first, lightweight multi-agent AI software factory CLI for Claude Code, OpenCode, Codex, Orca, and Cursor.",
   "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zeustriton/spec-factory.git"
+  },
+  "homepage": "https://github.com/zeustriton/spec-factory#readme",
+  "bugs": {
+    "url": "https://github.com/zeustriton/spec-factory/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "spec-factory": "./dist/cli/index.js"
   },
@@ -17,6 +28,7 @@
     "dist",
     "core",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {
@@ -27,7 +39,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "validate": "node dist/cli/index.js validate"
+    "validate": "node dist/cli/index.js validate",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test && npm run validate"
   },
   "keywords": [
     "ai-agents",
