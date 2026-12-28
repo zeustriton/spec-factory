@@ -1,5 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { detectDotnetProject } from "../../adapters/render.js";
+import { runDotnetVulnScan } from "../../core/dotnet.js";
 import { spawnCrossPlatform } from "../../core/platform.js";
 import { type ChangeTier, parseChangeTier } from "./new-change.js";
 
@@ -291,6 +293,7 @@ interface OsvScanOutput {
 function sanitizeStderrExcerpt(raw: string, maxLen = 200): string {
   const cleaned = raw
     .slice(0, maxLen * 4)
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, " ")
     .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -303,6 +306,54 @@ export function formatOsvParseFailureDetail(stderr: string): string {
   return excerpt
     ? `Unable to parse JSON output from 'osv-scanner scan source --format=json' (stderr: ${excerpt})`
     : "Unable to parse JSON output from 'osv-scanner scan source --format=json'";
+}
+
+export function runDotnetVulnCheck(projectRoot: string): GateCheckResult {
+  const scan = runDotnetVulnScan(projectRoot);
+  if (scan.kind === "skipped") {
+    return { name: "dotnet-vuln", passed: true, detail: `Skipped (${scan.detail})` };
+  }
+  if (scan.kind === "error") {
+    if (scan.message) {
+      const excerpt = sanitizeStderrExcerpt(scan.stderr, 200);
+      return {
+        name: "dotnet-vuln",
+        passed: false,
+        detail: excerpt ? `${sanitizeStderrExcerpt(scan.message, 200)} (stderr: ${excerpt})` : sanitizeStderrExcerpt(scan.message, 200),
+      };
+    }
+    const excerpt = sanitizeStderrExcerpt(`${scan.stderr}\n${scan.stdout}`, 200);
+    if (scan.status !== 0) {
+      return {
+        name: "dotnet-vuln",
+        passed: false,
+        detail: excerpt
+          ? `dotnet list package failed (exit ${scan.status ?? "unknown"}): ${excerpt}`
+          : `dotnet list package failed (exit ${scan.status ?? "unknown"})`,
+      };
+    }
+    return {
+      name: "dotnet-vuln",
+      passed: false,
+      detail: excerpt
+        ? `Unable to parse JSON from 'dotnet list package --vulnerable --format json' (output: ${excerpt})`
+        : "Unable to parse JSON from 'dotnet list package --vulnerable --format json'",
+    };
+  }
+
+  const { summary } = scan;
+  if (summary.critical > 0 || summary.high > 0 || summary.unknown > 0) {
+    return {
+      name: "dotnet-vuln",
+      passed: false,
+      detail: `Found ${summary.critical} critical, ${summary.high} high, and ${summary.unknown} unknown-severity NuGet vulnerability(ies) (run 'dotnet list package --vulnerable --include-transitive')`,
+    };
+  }
+  return {
+    name: "dotnet-vuln",
+    passed: true,
+    detail: `0 high/critical NuGet vulnerabilities (${summary.total} total)`,
+  };
 }
 
 function runOsvScannerCheck(projectRoot: string): GateCheckResult {
@@ -454,6 +505,10 @@ export function evaluateGate(
       pushCheck(auditResult.name, auditResult.passed, auditResult.detail);
       const osvResult = runOsvScannerCheck(projectRoot);
       pushCheck(osvResult.name, osvResult.passed, osvResult.detail);
+      if (detectDotnetProject(projectRoot)) {
+        const dotnetResult = runDotnetVulnCheck(projectRoot);
+        pushCheck(dotnetResult.name, dotnetResult.passed, dotnetResult.detail);
+      }
     }
 
     return {
@@ -659,12 +714,16 @@ export function evaluateGate(
     pushCheck(verifyResult.name, verifyResult.passed, verifyResult.detail);
   }
 
-  // 6. Live runtime dependency audits (OWASP A03:2025 — npm + multi-ecosystem OSV)
+  // 6. Live runtime dependency audits (OWASP A03:2025 — npm + multi-ecosystem OSV + native .NET NuGet)
   if (shouldAudit) {
     const auditResult = runNpmAuditCheck(projectRoot);
     pushCheck(auditResult.name, auditResult.passed, auditResult.detail);
     const osvResult = runOsvScannerCheck(projectRoot);
     pushCheck(osvResult.name, osvResult.passed, osvResult.detail);
+    if (detectDotnetProject(projectRoot)) {
+      const dotnetResult = runDotnetVulnCheck(projectRoot);
+      pushCheck(dotnetResult.name, dotnetResult.passed, dotnetResult.detail);
+    }
   }
 
   return {

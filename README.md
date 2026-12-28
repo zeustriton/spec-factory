@@ -4,11 +4,11 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-0EA5E9?style=flat-square"/></a>
-  <img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-6366F1?style=flat-square"/>
+  <img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-6366F1?style=flat-square"/>
   <img alt="Node 20 plus" src="https://img.shields.io/badge/Node-20%2B-339933?style=flat-square&logo=node.js&logoColor=white"/>
   <img alt="TypeScript 5.x" src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white"/>
   <img alt="OWASP Top 10:2025" src="https://img.shields.io/badge/OWASP-Top%2010%3A2025%20%2B%20LLM%20v2.0-10B981?style=flat-square&logo=owasp&logoColor=white"/>
-  <img alt="Tests 94 passing" src="https://img.shields.io/badge/tests-94%20passing-10B981?style=flat-square"/>
+  <img alt="Tests 102 passing" src="https://img.shields.io/badge/tests-102%20passing-10B981?style=flat-square"/>
   <img alt="Zero secrets" src="https://img.shields.io/badge/gitleaks-0%20leaks-059669?style=flat-square"/>
   <a href="https://github.com/zeustriton/spec-factory/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/zeustriton/spec-factory/actions/workflows/ci.yml/badge.svg"/></a>
 </p>
@@ -35,7 +35,8 @@
 → Author != Reviewer, enforced      (fresh QA session required before release)
 → OWASP-first, mechanically gated   (check-gate + gitleaks + semgrep + osv-scanner)
 → cross-platform (Win/Linux/macOS)  (safe .cmd shims, CRLF-safe hashing, CI 5/5 green)
-→ stack-aware (.NET / C# detection) (inline Roslyn/timeout/RAM caveats only in .NET repos)
+→ core-first profiles (doctor)      (--profile core needs only node + git; 0 external tools required)
+→ native .NET / Windows support     (dotnet-vuln NuGet scan, csharp-ls probe, read-only MCP orphan check)
 ```
 
 <p align="center">
@@ -150,7 +151,9 @@ spec-factory archive add-rate-limit
 spec-factory engine run openspec schemas
 spec-factory engine run specify version
 
-# Inspect upstream engines ([bridged] / [passthrough]), workspace artifacts, MCP servers & scanners
+# Core-first diagnostics (choose core, security, or full)
+spec-factory doctor --profile core
+spec-factory doctor --profile security
 spec-factory doctor
 
 # Preview or apply upstream SDD engine installs (opt-in only)
@@ -184,7 +187,7 @@ Shared templates (12 total) live once under `.spec-factory/templates/` (source: 
 | `init` | `--tools <list\|all>`, `--mode <hybrid\|greenfield\|brownfield>`, `--with-hooks`, `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
 | `sync` | `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
 | `validate` | `--core-dir <path>`, `--json` | `0` valid · `1` invalid or drift |
-| `doctor` | `--json` | `0` ok · `1` Node `<20` |
+| `doctor` | `--profile <core\|security\|full>`, `--json` | `0` ok · `1` Node `<20` or invalid profile |
 | `bootstrap` | `--apply`, `--json` | `0` ok · `1` error |
 | `delegate` | `<specify\|openspec\|bmad-method> [args...]` | forwarded exit code |
 | `new-change` | `<slug>`, `--tier <trivial\|standard\|critical>`, `--skip-specs`, `--with-ux`, `--dry-run`, `--force`, `--json` | `0` ok · `1` error · `2` conflict |
@@ -208,6 +211,7 @@ Shared templates (12 total) live once under `.spec-factory/templates/` (source: 
 - [x] **v0.8.0** — Concrete UX workflow (`ux-spec.md`, `--with-ux`, conditional `check-gate`), real engine bridges (`ux`, `archive`, `engine run`), and honest capability/workspace reporting in `doctor`
 - [x] **v1.0.0** — Public npm release preparation (`publishConfig`, `prepublishOnly`, LF shebang, provenance `.github/workflows/release.yml`, tarball verification)
 - [x] **v1.1.0** — Zero-friction risk tiers (`trivial`/`standard`/`critical` with anti-downgrade guard), `FR-xxx` traceability (`--strict-trace`), safe `--verify-cmd`, and honest business-logic disclaimer
+- [x] **v1.2.0** — Core-first `doctor --profile core|security|full` (0 external tools required), native `.NET` NuGet vulnerability check (`dotnet-vuln`), `csharp-ls` probe, and read-only Windows `codebase-memory-mcp.exe` orphan PID check
 
 ---
 

@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "toolVersion": "0.8.0",
+  "toolVersion": "1.2.0",
   "tools": [
     "claude",
     "opencode",
@@ -32,7 +32,7 @@
     ".opencode/skills/sf-verifier-qa/SKILL.md": "d7be65e255f641cb5cdcc54eae13aa58d5dcd01533ddd51023438a65f717f6dd",
     ".orca/playbooks/worktree-handoff.md": "e707dff60edbe46eaff1e9ce5d8f3a2a9c728fd99736832b71fe0b8044e75ed5",
     ".spec-factory/templates/adr.md": "92d3526a2385b37ea4066905080acc9b96db9bfaa731da5e88545c2eca485839",
-    ".spec-factory/templates/codebase-memory-guide.md": "9e9596c5160aa2f0eb80f8e145979e30514da822f087dcf58f0f752f4f7c1bac",
+    ".spec-factory/templates/codebase-memory-guide.md": "599219b1e70202761cf38fe392292799f776813d80781bd79fe73c6519b427d9",
     ".spec-factory/templates/delta-spec.md": "19a7b5c50d6aa74102c6f636266506862f18886b26773dca60bb02abc6a72950",
     ".spec-factory/templates/handoff.md": "8f1f9a367f668fd40b7ea9dfdc63d75a5431d973d32c619c92eed96c8d0cafbc",
     ".spec-factory/templates/perf-thresholds.md": "2866d37390b334a1fb3e52eaaaa960f229ecb315c1e43f9338e3f47c91eed1be",
