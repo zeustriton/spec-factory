@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { detectDotnetProject } from "../../adapters/render.js";
+import { inspectDotnetProjects } from "../../core/dotnet.js";
 import { spawnCrossPlatform } from "../../core/platform.js";
 import { extractManagedBlock, upsertManagedBlock, wrapManagedBlock } from "../../fs/managed-block.js";
 import {
@@ -117,6 +118,29 @@ function resolveGitDirFile(projectRoot: string, fileName: string): string | null
   return path.join(gitDir, fileName);
 }
 
+export function readSavedVerifyCommand(projectRoot: string): string | null {
+  const cfgPath = resolveGitDirFile(projectRoot, "spec-factory-config.json");
+  if (!cfgPath || !existsSync(cfgPath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(cfgPath, "utf8")) as { verifyCmd?: unknown };
+    return typeof parsed.verifyCmd === "string" && parsed.verifyCmd.trim() ? parsed.verifyCmd.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSavedVerifyCommand(projectRoot: string, cmd: string): string | null {
+  const cfgPath = resolveGitDirFile(projectRoot, "spec-factory-config.json");
+  if (!cfgPath) return null;
+  try {
+    mkdirSync(path.dirname(cfgPath), { recursive: true });
+    writeFileSync(cfgPath, `${JSON.stringify({ verifyCmd: cmd }, null, 2)}\n`, "utf8");
+    return cfgPath;
+  } catch {
+    return null;
+  }
+}
+
 export function detectDefaultVerifyCommand(
   projectRoot: string,
 ): { label: string; bin: string; args: string[] } | null {
@@ -132,8 +156,17 @@ export function detectDefaultVerifyCommand(
       // Ignore unreadable/malformed package.json
     }
   }
-  if (detectDotnetProject(projectRoot)) {
-    return { label: "dotnet test", bin: "dotnet", args: ["test"] };
+  const dotnetInfo = inspectDotnetProjects(projectRoot);
+  if (dotnetInfo.style === "sdk" || dotnetInfo.style === "mixed") {
+    const sdkSet = new Set(dotnetInfo.sdkProjects);
+    const sdkTestProjects = dotnetInfo.testProjects.filter((p) => sdkSet.has(p));
+    if (sdkTestProjects.length === 1) {
+      const target = sdkTestProjects[0]!;
+      return { label: `dotnet test ${target}`, bin: "dotnet", args: ["test", target] };
+    }
+    if (sdkTestProjects.length > 1 && dotnetInfo.style === "sdk") {
+      return { label: "dotnet test", bin: "dotnet", args: ["test"] };
+    }
   }
   return null;
 }
@@ -506,6 +539,7 @@ function runNativeNpmAudit(projectRoot: string): GateCheckResult {
 export interface V2VerifyOptions {
   slug?: string;
   cmd?: string;
+  saveCmd?: boolean;
   autoCmd?: boolean;
   scope?: string;
   base?: string;
@@ -591,25 +625,33 @@ export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult 
   let cmdPassed = false;
   let cmdExitCode: number | null = null;
   let cmdExecuted: string | null = null;
+  const savedCmd = !options.cmd && options.autoCmd !== false && options.changedFiles === undefined
+    ? readSavedVerifyCommand(root)
+    : null;
+  const explicitOrSavedCmd = options.cmd ?? savedCmd;
   const shouldAutoCmd =
-    !options.cmd &&
+    !explicitOrSavedCmd &&
     logicFiles.length > 0 &&
     (options.autoCmd === true || (options.autoCmd !== false && options.changedFiles === undefined));
   const defaultCmd = shouldAutoCmd ? detectDefaultVerifyCommand(root) : null;
 
-  if (options.cmd) {
-    const parsed = tokenizeSafeCommand(options.cmd);
+  if (explicitOrSavedCmd) {
+    const parsed = tokenizeSafeCommand(explicitOrSavedCmd);
     if (!parsed) {
-      throw new Error(`Unsafe or invalid --cmd '${options.cmd}' (shell metacharacters or unclosed quotes are not allowed).`);
+      throw new Error(`Unsafe or invalid --cmd '${explicitOrSavedCmd}' (shell metacharacters or unclosed quotes are not allowed).`);
     }
-    cmdExecuted = options.cmd;
+    if (options.cmd && options.saveCmd) {
+      writeSavedVerifyCommand(root, options.cmd);
+    }
+    cmdExecuted = explicitOrSavedCmd;
     const proc = spawnCrossPlatform(parsed.bin, parsed.args, { cwd: root, encoding: "utf8", timeout: 120_000 });
     cmdExitCode = proc.status;
     cmdPassed = !proc.error && proc.status === 0;
+    const sourceTag = options.cmd ? "" : " (saved local cmd)";
     checks.push(
       cmdPassed
-        ? { name: "verify-cmd", passed: true, detail: `Passed (exit 0): ${options.cmd}` }
-        : { name: "verify-cmd", passed: false, detail: `Failed (exit ${proc.status ?? "err"}): ${options.cmd}` },
+        ? { name: "verify-cmd", passed: true, detail: `Passed (exit 0)${sourceTag}: ${explicitOrSavedCmd}` }
+        : { name: "verify-cmd", passed: false, detail: `Failed (exit ${proc.status ?? "err"})${sourceTag}: ${explicitOrSavedCmd}` },
     );
   } else if (defaultCmd) {
     cmdExecuted = defaultCmd.label;
@@ -649,10 +691,17 @@ export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult 
       });
     } else {
       evidenceStatus = "missing";
+      const dotnetInfo = detectDotnetProject(root) ? inspectDotnetProjects(root) : null;
+      const hint =
+        dotnetInfo?.style === "legacy-framework"
+          ? " (legacy .NET Framework detected — configure MSBuild/VSTest once with --cmd \"<cmd>\" --save-cmd)"
+          : dotnetInfo && dotnetInfo.testProjects.length === 0
+            ? " (no SDK test project detected — pass --cmd \"<cmd>\" --save-cmd)"
+            : " (pass --cmd \"<cmd>\" --save-cmd)";
       checks.push({
         name: "logic-evidence",
         passed: false,
-        detail: `${logicFiles.length} logic file(s) changed with 0 test files touched and no passing test command (${logicFiles.slice(0, 5).join(", ")})`,
+        detail: `${logicFiles.length} logic file(s) changed with 0 test files touched and no passing test command (${logicFiles.slice(0, 5).join(", ")})${hint}`,
       });
     }
   } else {

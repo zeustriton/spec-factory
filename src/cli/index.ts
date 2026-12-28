@@ -289,7 +289,8 @@ v2Cmd
   .description("Verify real git diff, auto-detected/explicit test execution, and native stack scans")
   .argument("[slug]", "Optional .specs/<slug>.md name")
   .option("--cmd <cmd>", "Verification command executed with shell: false (supports quoted args)")
-  .option("--no-auto-cmd", "Disable auto-detection of 'npm test' / 'dotnet test'")
+  .option("--save-cmd", "Save --cmd locally in this worktree git-dir (never committed)", false)
+  .option("--no-auto-cmd", "Disable auto-detection of 'npm test' / SDK 'dotnet test'")
   .option("--scope <scope>", "Diff scope: working (default), staged, or branch")
   .option("--base <ref>", "Base git ref when using --scope branch (no silent HEAD~1 fallback)")
   .option("--allow-unverified", "Allow exit 0 when test files changed without running a command", false)
@@ -302,6 +303,7 @@ v2Cmd
       slug: string | undefined,
       opts: {
         cmd?: string;
+        saveCmd: boolean;
         autoCmd: boolean;
         scope?: string;
         base?: string;
@@ -316,6 +318,7 @@ v2Cmd
         process.exitCode = runV2Verify({
           ...(slug !== undefined ? { slug } : {}),
           ...(opts.cmd !== undefined ? { cmd: opts.cmd } : {}),
+          saveCmd: opts.saveCmd,
           autoCmd: opts.autoCmd,
           ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
           ...(opts.base !== undefined ? { base: opts.base } : {}),

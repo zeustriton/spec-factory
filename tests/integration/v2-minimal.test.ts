@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { runDotnetVulnCheck } from "../../src/cli/commands/check-gate.js";
 import {
   detectDefaultVerifyCommand,
   evaluateV2Verify,
@@ -10,11 +11,13 @@ import {
   isLogicSourceFile,
   isTestFile,
   parseV2Scope,
+  readSavedVerifyCommand,
   runV2Init,
   runV2List,
   runV2New,
   tokenizeSafeCommand,
 } from "../../src/cli/commands/v2.js";
+import { inspectDotnetProjects } from "../../src/core/dotnet.js";
 
 const tempDirs: string[] = [];
 
@@ -206,7 +209,13 @@ describe("v2 minimal adoption pilot (hardened after OpenCode/DeepSeek dogfooding
 
     const netDir = makeTempDir();
     writeFileSync(path.join(netDir, "App.sln"), "");
-    expect(detectDefaultVerifyCommand(netDir)?.label).toBe("dotnet test");
+    expect(detectDefaultVerifyCommand(netDir)).toBeNull();
+    mkdirSync(path.join(netDir, "tests"), { recursive: true });
+    writeFileSync(
+      path.join(netDir, "tests", "App.Tests.csproj"),
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>\n',
+    );
+    expect(detectDefaultVerifyCommand(netDir)?.label).toBe("dotnet test tests/App.Tests.csproj");
 
     // Passing --cmd -> VERIFIED + cmdExitCode 0
     const verified = evaluateV2Verify({
@@ -273,5 +282,40 @@ describe("v2 minimal adoption pilot (hardened after OpenCode/DeepSeek dogfooding
     expect(content).toContain("--strict");
     expect(content).toContain("RUNNER_TEMP");
     expect(content).not.toContain("/tmp/sf-summary.md");
+  });
+
+  it("detects legacy .NET Framework solutions, skips dotnet-vuln honestly, and saves --save-cmd inside git-dir", () => {
+    const legacyDir = makeTempDir();
+    initGitRepo(legacyDir);
+    writeFileSync(path.join(legacyDir, "PeruCompras.sln"), "");
+    mkdirSync(path.join(legacyDir, "WebApp"), { recursive: true });
+    writeFileSync(
+      path.join(legacyDir, "WebApp", "WebApp.csproj"),
+      '<?xml version="1.0"?><Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><Import Project="$(VSToolsPath)\\WebApplications\\Microsoft.WebApplication.targets" /></Project>\n',
+    );
+
+    const info = inspectDotnetProjects(legacyDir);
+    expect(info.style).toBe("legacy-framework");
+    expect(info.legacyProjects).toEqual(["WebApp/WebApp.csproj"]);
+    expect(info.sdkProjects).toEqual([]);
+    expect(info.testProjects).toEqual([]);
+    expect(detectDefaultVerifyCommand(legacyDir)).toBeNull();
+
+    const vulnCheck = runDotnetVulnCheck(legacyDir);
+    expect(vulnCheck.passed).toBe(true);
+    expect(vulnCheck.detail).toContain("legacy .NET Framework");
+    expect(vulnCheck.detail).toContain("WebApp/WebApp.csproj");
+
+    // Save local cmd inside .git/ without dirtying working tree
+    const verifyRes = evaluateV2Verify({
+      targetDir: legacyDir,
+      audit: false,
+      changedFiles: ["WebApp/Home.cs"],
+      cmd: 'node -e "process.exit(0)"',
+      saveCmd: true,
+    });
+    expect(verifyRes.ok).toBe(true);
+    expect(readSavedVerifyCommand(legacyDir)).toBe('node -e "process.exit(0)"');
+    expect(existsSync(path.join(legacyDir, ".git", "spec-factory-config.json"))).toBe(true);
   });
 });

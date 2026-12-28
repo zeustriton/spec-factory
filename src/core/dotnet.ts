@@ -1,4 +1,85 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
 import { spawnCrossPlatform } from "./platform.js";
+
+export type DotnetProjectStyle = "none" | "sdk" | "legacy-framework" | "mixed";
+
+export interface DotnetProjectInfo {
+  style: DotnetProjectStyle;
+  sdkProjects: string[];
+  legacyProjects: string[];
+  testProjects: string[];
+}
+
+const DOTNET_SCAN_IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "bin", "obj", ".spec-factory", ".specs", "packages"]);
+const TEST_PROJECT_CONTENT_REGEX =
+  /<IsTestProject>\s*true\s*<\/IsTestProject>|Microsoft\.NET\.Test\.Sdk|xunit|nunit|MSTest\.TestFramework/i;
+const TEST_PROJECT_NAME_REGEX = /(tests?|specs?)\.csproj$/i;
+
+export function inspectDotnetProjects(targetDir: string, maxDepth = 2): DotnetProjectInfo {
+  const root = path.resolve(targetDir);
+  const sdkProjects: string[] = [];
+  const legacyProjects: string[] = [];
+  const testProjects: string[] = [];
+
+  function scan(dir: string, depth: number): void {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      if (entry.isFile() && /\.csproj$/i.test(entry.name)) {
+        const fullPath = path.join(dir, entry.name);
+        const relPath = path.relative(root, fullPath).replace(/\\/g, "/");
+        let content = "";
+        try {
+          content = readFileSync(fullPath, "utf8");
+        } catch {
+          // Unreadable csproj treated as unknown/legacy
+        }
+        const isSdk = /<Project\b[^>]*\bSdk\s*=/i.test(content);
+        if (isSdk) {
+          sdkProjects.push(relPath);
+        } else {
+          legacyProjects.push(relPath);
+        }
+        if (TEST_PROJECT_CONTENT_REGEX.test(content) || TEST_PROJECT_NAME_REGEX.test(entry.name)) {
+          testProjects.push(relPath);
+        }
+      }
+    }
+
+    if (depth >= maxDepth) return;
+    for (const entry of entries) {
+      if (!entry.isDirectory() || DOTNET_SCAN_IGNORED_DIRS.has(entry.name)) continue;
+      const childPath = path.join(dir, entry.name);
+      try {
+        if (statSync(childPath).isDirectory()) scan(childPath, depth + 1);
+      } catch {
+        // Ignore unreadable directories
+      }
+    }
+  }
+
+  scan(root, 0);
+  sdkProjects.sort();
+  legacyProjects.sort();
+  testProjects.sort();
+
+  const style: DotnetProjectStyle =
+    sdkProjects.length > 0 && legacyProjects.length > 0
+      ? "mixed"
+      : sdkProjects.length > 0
+        ? "sdk"
+        : legacyProjects.length > 0
+          ? "legacy-framework"
+          : "none";
+
+  return { style, sdkProjects, legacyProjects, testProjects };
+}
 
 export interface DotnetVulnSummary {
   total: number;
