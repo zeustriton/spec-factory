@@ -16,13 +16,12 @@ export interface NewChangeOptions {
 }
 
 export function validateChangeSlug(slug: string): string {
-  const trimmed = slug.trim();
-  if (!SLUG_REGEX.test(trimmed)) {
+  if (!SLUG_REGEX.test(slug)) {
     throw new Error(
       `Invalid change slug '${slug}'. Use 1-64 lowercase letters, digits, or hyphens, starting with a letter or digit.`,
     );
   }
-  return trimmed;
+  return slug;
 }
 
 export function runNewChange(options: NewChangeOptions): number {
@@ -78,7 +77,9 @@ export function runNewChange(options: NewChangeOptions): number {
   } else {
     const header = dryRun
       ? `[dry-run] Planned brownfield change '${slug}'`
-      : `Created brownfield change '${slug}'`;
+      : summary.hasConflicts
+        ? `Conflicts detected for '${slug}'`
+        : `Created brownfield change '${slug}'`;
     process.stdout.write(`${header}\n`);
     for (const r of summary.results) {
       const suffix = r.reason ? ` — ${r.reason}` : "";

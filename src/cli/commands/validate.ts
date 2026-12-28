@@ -36,6 +36,8 @@ export function runValidate(options: ValidateOptions = {}): number {
   const manifest = readManifest(targetDir);
   if (manifest) {
     for (const [relPath, expectedHash] of Object.entries(manifest.hashes)) {
+      // User-authored project constitution is expected to be customized after init
+      if (relPath === ".spec-factory/constitution.md") continue;
       const fullPath = path.join(targetDir, relPath);
       if (!existsSync(fullPath)) {
         driftedFiles.push(`${relPath} (missing)`);

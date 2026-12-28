@@ -93,11 +93,12 @@ program
 
 program
   .command("check-gate")
-  .description("Mechanically verify required spec, plan, tasks, handoff, independent QA PASS, and OWASP APPROVED artifacts")
+  .description("Mechanically verify required spec, plan, tasks, handoff, independent QA PASS, OWASP APPROVED, placeholders, and npm audit")
   .argument("<path>", "Path to spec or change directory (e.g. changes/my-change)")
+  .option("--no-audit", "Skip live 'npm audit --omit=dev' check")
   .option("--json", "Output JSON result", false)
-  .action((targetDir: string, opts: { json: boolean }) => {
-    const code = runCheckGate({ targetDir, json: opts.json });
+  .action((targetDir: string, opts: { audit: boolean; json: boolean }) => {
+    const code = runCheckGate({ targetDir, audit: opts.audit, json: opts.json });
     process.exitCode = code;
   });
 

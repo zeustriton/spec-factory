@@ -1,16 +1,16 @@
-# Project Constitution
+# Project Constitution — spec-factory
 
 ## Core Principles
-1. **Single Source of Truth**: Keep specs, decisions, and agent instructions versioned in git.
+1. **Single Source of Truth**: Keep specs, decisions, roles, workflows, and templates in `core/` and versioned in git.
 2. **Author != Reviewer**: The agent session that writes code may not approve its own QA or security gate.
-3. **Security-First (OWASP)**: Embed Top 10:2025, LLM Top 10 v2.0 (when AI/LLM/MCP is used), and ASVS v5.0 from spec to release.
-4. **Simplicity & YAGNI**: Prefer minimal diffs, small single-responsibility functions, and justified dependencies.
-5. **Evidence Over Claims**: Every change ships with automated AAA tests and reproducible verification output.
+3. **Security-First (OWASP)**: Embed Top 10:2025, LLM Top 10 v2.0, ASVS v5.0, `npm audit --omit=dev`, and `gitleaks` from spec to release.
+4. **Evidence Over Claims**: Every gate verifies real artifacts, zero placeholders, and reproducible checks.
+5. **Simplicity & Zero Lock-In**: Plain Markdown/YAML, minimal Node.js runtime dependencies (`>=20`).
 
 ## Technical Constraints
-- **Language / Runtime**: `<fill in>`
-- **Test Runner**: `<fill in>`
-- **Security Scans**: `gitleaks` (secrets) + `semgrep` (SAST)
-- **Performance Baseline** *(optional)*: `k6` thresholds (`perf-thresholds.md`)
+- **Language / Runtime**: TypeScript 5.8 (ESM, strict) on Node.js `>=20`
+- **Test Runner**: `vitest` (`npm test`)
+- **Security Scans**: `npm audit --omit=dev` + `gitleaks` (secrets) + SHA-pinned GitHub Actions CI
+- **Performance Baseline**: `spec-factory init --tools all --mode hybrid` completes in `<1s`
 
-**Version**: 1.0.0 | **Ratified**: `<YYYY-MM-DD>`
+**Version**: 1.0.0 | **Ratified**: 2026-12-27

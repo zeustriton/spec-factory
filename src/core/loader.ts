@@ -32,9 +32,9 @@ function listMarkdownFiles(dir: string): string[] {
     .map((entry) => path.join(dir, entry));
 }
 
-function formatZodIssues(filePath: string, issues: ReadonlyArray<{ path: (string | number)[]; message: string }>): string[] {
+function formatZodIssues(filePath: string, issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>): string[] {
   return issues.map((issue) => {
-    const field = issue.path.length > 0 ? issue.path.join(".") : "<root>";
+    const field = issue.path.length > 0 ? issue.path.map(String).join(".") : "<root>";
     return `${filePath} [${field}]: ${issue.message}`;
   });
 }

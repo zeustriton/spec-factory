@@ -32,6 +32,8 @@ describe("validateChangeSlug", () => {
       "foo/bar",
       "BadSlug",
       "has space",
+      " leading-space",
+      "trailing-space ",
       "-leading-hyphen",
       "",
       "a".repeat(65),
