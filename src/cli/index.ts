@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
+import { runCheckGate } from "./commands/check-gate.js";
 import { runDoctor } from "./commands/doctor.js";
 import { runInit } from "./commands/init.js";
 import { runNewChange } from "./commands/new-change.js";
@@ -87,6 +88,16 @@ program
   .option("--json", "Output JSON result", false)
   .action((opts: { json: boolean }) => {
     const code = runDoctor({ json: opts.json });
+    process.exitCode = code;
+  });
+
+program
+  .command("check-gate")
+  .description("Mechanically verify required spec, plan, tasks, handoff, independent QA PASS, and OWASP APPROVED artifacts")
+  .argument("<path>", "Path to spec or change directory (e.g. changes/my-change)")
+  .option("--json", "Output JSON result", false)
+  .action((targetDir: string, opts: { json: boolean }) => {
+    const code = runCheckGate({ targetDir, json: opts.json });
     process.exitCode = code;
   });
 
