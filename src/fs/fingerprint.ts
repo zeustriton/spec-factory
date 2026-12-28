@@ -9,6 +9,7 @@ export interface FileManifest {
   toolVersion: string;
   tools: string[];
   mode: string;
+  withHooks?: boolean;
   hashes: Record<string, string>;
 }
 

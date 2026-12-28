@@ -29,7 +29,8 @@ const program = new Command();
 program
   .name("spec-factory")
   .description("Hybrid (greenfield + brownfield), security-first multi-agent AI software factory CLI")
-  .version(version);
+  .version(version)
+  .enablePositionalOptions();
 
 program
   .command("init")
@@ -109,6 +110,7 @@ program
   .description("Delegate directly to an installed upstream engine (specify, openspec, bmad-method)")
   .argument("<engine>", "Engine id: specify, openspec, or bmad-method")
   .argument("[args...]", "Arguments forwarded directly to the upstream CLI")
+  .passThroughOptions()
   .allowUnknownOption(true)
   .action((engine: string, args: string[] = []) => {
     const code = runDelegate({ engine, args });
@@ -117,9 +119,9 @@ program
 
 program
   .command("check-gate")
-  .description("Mechanically verify required spec, plan, tasks, handoff, independent QA PASS, OWASP APPROVED, placeholders, and npm audit")
+  .description("Mechanically verify required spec, plan, tasks, handoff, independent QA PASS, OWASP APPROVED, placeholders, npm audit, and osv-scanner")
   .argument("<path>", "Path to spec or change directory (e.g. changes/my-change)")
-  .option("--no-audit", "Skip live 'npm audit --omit=dev' check")
+  .option("--no-audit", "Skip live 'npm audit --omit=dev' and 'osv-scanner' checks")
   .option("--json", "Output JSON result", false)
   .action((targetDir: string, opts: { audit: boolean; json: boolean }) => {
     const code = runCheckGate({ targetDir, audit: opts.audit, json: opts.json });

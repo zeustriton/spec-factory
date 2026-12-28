@@ -29,9 +29,12 @@
 
 ## 3. Shift-Left Automated Scans & ASVS v5.0 Spot Checks
 - [ ] **Secrets (`gitleaks`)**: Zero hardcoded tokens, API keys, or credentials.
+- [ ] **Dependency Audit (`npm audit --omit=dev`)**: 0 high/critical runtime vulnerabilities (attach command result).
 - [ ] **SAST (`semgrep`)**: Zero unresolved critical/high findings.
 - [ ] **ASVS v5.0**: Relevant `V1`–`V16` controls checked for the change's risk level.
+- [ ] **API Security / AISVS *(if applicable)***: OWASP API Security Top 10 (REST/GraphQL) and OWASP AISVS checks verified.
 - [ ] **Independent QA**: `qa-report.md` verdict is **`PASS`**.
+- [ ] **Web Hygiene *(if public web app)***: `favicon`, `robots.txt`, `sitemap.xml`, OG tags, `README.md`, `LICENSE`, and honest initial state (no fake pre-checked scores).
 
 ## Blocking Findings (if `BLOCKED`)
 - `<ID / file:line>` — severity, impact, required remediation.

@@ -22,7 +22,7 @@ export function upsertManagedBlock(existing: string | null, innerContent: string
   }
 
   if (BLOCK_REGEX.test(existing)) {
-    const updated = existing.replace(BLOCK_REGEX, block);
+    const updated = existing.replace(BLOCK_REGEX, () => block);
     return updated.endsWith("\n") ? updated : `${updated}\n`;
   }
 

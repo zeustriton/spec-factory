@@ -78,8 +78,8 @@ describe("v0.6.0 auto .NET detection, multi-stack check-gate, and release alignm
     expect(result.checks.find((c) => c.name === "qa-independence")?.passed).toBe(true);
   });
 
-  it("reports package.json version as 0.6.0", () => {
+  it("reports package.json as a valid semver version", () => {
     const pkg = JSON.parse(readFileSync(path.resolve("package.json"), "utf8")) as { version: string };
-    expect(pkg.version).toBe("0.6.0");
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { loadCore, resolveBundledCoreDir, ValidationError } from "../../core/loader.js";
 import { readManifest, sha256 } from "../../fs/fingerprint.js";
+import { extractManagedBlock } from "../../fs/managed-block.js";
 
 export interface ValidateOptions {
   coreDir?: string;
@@ -43,7 +44,9 @@ export function runValidate(options: ValidateOptions = {}): number {
         driftedFiles.push(`${relPath} (missing)`);
         continue;
       }
-      const actualHash = sha256(readFileSync(fullPath, "utf8"));
+      const rawContent = readFileSync(fullPath, "utf8");
+      const targetContent = extractManagedBlock(rawContent) ?? rawContent;
+      const actualHash = sha256(targetContent);
       if (actualHash !== expectedHash) {
         driftedFiles.push(`${relPath} (modified)`);
       }

@@ -1,6 +1,6 @@
 {
   "name": "spec-factory",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Hybrid (greenfield + brownfield), security-first, lightweight multi-agent AI software factory CLI for Claude Code, OpenCode, Codex, Orca, and Cursor.",
   "license": "MIT",
   "type": "module",

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type FileManifest, sha256 } from "./fingerprint.js";
-import { upsertManagedBlock } from "./managed-block.js";
+import { extractManagedBlock, upsertManagedBlock } from "./managed-block.js";
 
 export interface PlannedFile {
   relativePath: string;
@@ -59,7 +59,8 @@ export function applyPlannedFiles(
 
     if (file.kind === "managed-block") {
       const nextContent = upsertManagedBlock(existingRaw, file.content);
-      const nextHash = sha256(nextContent);
+      const managedOnly = extractManagedBlock(nextContent) ?? nextContent;
+      const nextHash = sha256(managedOnly);
       newHashes[file.relativePath] = nextHash;
 
       if (!exists) {

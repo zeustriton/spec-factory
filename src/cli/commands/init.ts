@@ -59,6 +59,7 @@ export function runInit(options: InitOptions): number {
       toolVersion: options.toolVersion,
       tools,
       mode,
+      ...(options.withHooks ? { withHooks: true } : {}),
       hashes: summary.newHashes,
     });
   }

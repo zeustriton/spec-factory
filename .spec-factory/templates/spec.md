@@ -25,5 +25,8 @@ Why are we building this now? What measurable outcome defines success?
 - **Sensitive Data / Secrets (`A04:2025` / `LLM02`)**: `<PII, tokens, credentials>`
 - **AI / LLM / MCP Surface (`LLM01`, `LLM06`)**: `<N/A or prompt injection / excessive agency controls>`
 
+## Primary Sources
+- `<Official URL or standard>` — verified `<YYYY-MM-DD>`
+
 ## Non-Goals (Out of Scope)
 - Explicitly list what this spec will NOT build.

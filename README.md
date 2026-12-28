@@ -4,11 +4,11 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-0EA5E9?style=flat-square"/></a>
-  <img alt="Version: 0.6.0" src="https://img.shields.io/badge/version-0.6.0-6366F1?style=flat-square"/>
-  <img alt="Node >=20" src="https://img.shields.io/badge/Node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white"/>
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white"/>
+  <img alt="Version 0.6.1" src="https://img.shields.io/badge/version-0.6.1-6366F1?style=flat-square"/>
+  <img alt="Node 20 plus" src="https://img.shields.io/badge/Node-20%2B-339933?style=flat-square&logo=node.js&logoColor=white"/>
+  <img alt="TypeScript 5.x" src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white"/>
   <img alt="OWASP Top 10:2025" src="https://img.shields.io/badge/OWASP-Top%2010%3A2025%20%2B%20LLM%20v2.0-10B981?style=flat-square&logo=owasp&logoColor=white"/>
-  <img alt="Tests: 48 passing" src="https://img.shields.io/badge/tests-48%20passing-10B981?style=flat-square"/>
+  <img alt="Tests 53 passing" src="https://img.shields.io/badge/tests-53%20passing-10B981?style=flat-square"/>
   <img alt="Zero secrets" src="https://img.shields.io/badge/gitleaks-0%20leaks-059669?style=flat-square"/>
 </p>
 
@@ -44,7 +44,7 @@
 ## See it in action
 
 ```console
-$ npx spec-factory init --tools all --mode hybrid --with-hooks
+$ spec-factory init --tools all --mode hybrid --with-hooks
 
 spec-factory initialized (hybrid) for tools: claude, opencode, codex, cursor, orca
   [create] .claude/skills/sf-builder/SKILL.md
@@ -60,7 +60,7 @@ spec-factory initialized (hybrid) for tools: claude, opencode, codex, cursor, or
   [create] AGENTS.md
   [create] CLAUDE.md
 
-$ npx spec-factory check-gate changes/my-change
+$ spec-factory check-gate changes/my-change
 Gate PASSED for changes/my-change (12 checks)
   [OK] spec-artifact      Found delta-spec.md
   [OK] spec-contract      ADDED/MODIFIED/REMOVED section(s)
@@ -71,7 +71,7 @@ Gate PASSED for changes/my-change (12 checks)
   [OK] npm-audit          0 high/critical runtime vulnerabilities
   [OK] osv-scanner        0 known vulnerabilities (multi-ecosystem OSV)
 
-$ npx spec-factory doctor
+$ spec-factory doctor
   [OK] specify              1.2.0
   [OK] codebase-memory-mcp  0.12.1
   [OK] gitleaks             8.30.1
@@ -94,25 +94,32 @@ Prompt rules in `AGENTS.md` / `CLAUDE.md` are re-sent on **every turn**. `spec-f
 
 ## Quick Start
 
+> **Pre-`v1.0` note:** `spec-factory` is not published on the npm registry yet. Install from GitHub or run from source:
+
 ```bash
-# Install all 5 tool adapters + pre-commit security hooks
-npx spec-factory init --tools all --mode hybrid --with-hooks
+# Option A: Clone and build locally
+git clone https://github.com/zeustriton/spec-factory.git
+cd spec-factory && npm ci && npm run build && npm link
+
+# Option B: Run in your target project
+cd /path/to/your-project
+spec-factory init --tools all --mode hybrid --with-hooks
 
 # Scaffold a new brownfield change directory
-npx spec-factory new-change add-rate-limit
+spec-factory new-change add-rate-limit
 
 # Verify contracts, independent QA, OWASP checklist, placeholders, npm audit & osv-scanner
-npx spec-factory check-gate changes/add-rate-limit
+spec-factory check-gate changes/add-rate-limit
 
 # Inspect upstream engines (specify, openspec, bmad-method), MCP servers & scanners
-npx spec-factory doctor
+spec-factory doctor
 
 # Preview or apply upstream SDD engine installs (opt-in only)
-npx spec-factory bootstrap
-npx spec-factory bootstrap --apply
+spec-factory bootstrap
+spec-factory bootstrap --apply
 
-# Delegate directly to an installed upstream engine
-npx spec-factory delegate specify -- --version
+# Delegate directly to an installed upstream engine (flags pass through directly)
+spec-factory delegate specify --version
 ```
 
 ---

@@ -1,5 +1,7 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { generateAllPlannedFiles, parseToolSelection } from "../../adapters/index.js";
+import { renderSecurityHookFiles } from "../../adapters/render.js";
 import { loadCore } from "../../core/loader.js";
 import { ModeSchema } from "../../core/schemas.js";
 import { readManifest, writeManifest } from "../../fs/fingerprint.js";
@@ -32,7 +34,13 @@ export function runSync(options: SyncOptions): number {
   const mode = modeResult.data;
 
   const core = loadCore();
-  const planned = generateAllPlannedFiles(core, tools, mode, targetDir);
+  const constitutionPath = path.join(targetDir, ".spec-factory", "constitution.md");
+  const planned = generateAllPlannedFiles(core, tools, mode, targetDir).filter(
+    (file) => !(file.relativePath === ".spec-factory/constitution.md" && existsSync(constitutionPath)),
+  );
+  if (manifest.withHooks) {
+    planned.push(...renderSecurityHookFiles());
+  }
   const summary = applyPlannedFiles(targetDir, planned, {
     dryRun,
     force,
@@ -45,6 +53,7 @@ export function runSync(options: SyncOptions): number {
       toolVersion: options.toolVersion,
       tools,
       mode,
+      ...(manifest.withHooks ? { withHooks: true } : {}),
       hashes: summary.newHashes,
     });
   }

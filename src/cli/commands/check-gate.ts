@@ -22,11 +22,13 @@ export interface CheckGateOptions {
   projectRoot?: string;
 }
 
-const VERDICT_PASS_REGEX = /\*\*Verdict\*\*:\s*`?PASS`?\b|^Verdict:\s*`?PASS`?\b/im;
-const VERDICT_APPROVED_REGEX = /\*\*Verdict\*\*:\s*`?APPROVED`?\b|^Verdict:\s*`?APPROVED`?\b/im;
+const VERDICT_PASS_REGEX = /\*\*Verdict\*\*:\s*`?PASS`?\s*$|^\s*Verdict:\s*`?PASS`?\s*$/im;
+const VERDICT_APPROVED_REGEX = /\*\*Verdict\*\*:\s*`?APPROVED`?\s*$|^\s*Verdict:\s*`?APPROVED`?\s*$/im;
 const REVIEWER_SESSION_REGEX = /\*\*Reviewer Session(?: ID)?\*\*:\s*(.+)$/im;
+const BUILDER_SESSION_REGEX = /\*\*Builder Session(?: ID)?\*\*:\s*(.+)$/im;
 const BUILDER_FROM_REGEX = /\*\*From Role\*\*:\s*(.+)$/im;
 const BLOCKING_MARKER_REGEX = /^\s*-\s*\[!\]/m;
+const UNCHECKED_ITEM_REGEX = /^\s*-\s*\[\s\]/m;
 
 const PLACEHOLDER_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
   { label: "<fill in>", regex: /<fill in>/i },
@@ -35,6 +37,10 @@ const PLACEHOLDER_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
   { label: "<Feature Name>", regex: /<Feature Name>/ },
   { label: "<must differ", regex: /<must differ/i },
   { label: "<###-feature-slug>", regex: /<###-feature-slug>/ },
+  { label: "<id>", regex: /<id>/ },
+  { label: "<command>", regex: /<command>/ },
+  { label: "<Change Title>", regex: /<Change Title>/ },
+  { label: "<builder-session-id>", regex: /<builder-session-id>/i },
 ];
 
 const REQUIREMENT_ID_REGEX = /\bFR-\d{3}\b/;
@@ -264,9 +270,13 @@ export function evaluateGate(
       reviewerSession.startsWith("<");
 
     const handoffRaw = readIfExists(path.join(targetDir, "handoff.md")) ?? "";
+    const builderSessionMatch = BUILDER_SESSION_REGEX.exec(handoffRaw);
+    const builderSession = builderSessionMatch?.[1] ? normalizeSession(builderSessionMatch[1]) : "";
     const fromMatch = BUILDER_FROM_REGEX.exec(handoffRaw);
     const fromSession = fromMatch?.[1] ? normalizeSession(fromMatch[1]) : "";
-    const matchesBuilder = fromSession !== "" && reviewerSession === fromSession;
+    const matchesBuilder =
+      (builderSession !== "" && reviewerSession === builderSession) ||
+      (fromSession !== "" && reviewerSession === fromSession);
 
     const independent = !invalidPlaceholder && !matchesBuilder;
     pushCheck(
@@ -293,12 +303,15 @@ export function evaluateGate(
     );
 
     const hasBlocker = BLOCKING_MARKER_REGEX.test(secRaw);
+    const hasUnchecked = UNCHECKED_ITEM_REGEX.test(secRaw);
     pushCheck(
       "security-blockers",
-      !hasBlocker,
-      !hasBlocker
-        ? "No [!] blocking security findings present"
-        : "security-checklist.md contains unresolved [!] blocking finding(s)",
+      !hasBlocker && !hasUnchecked,
+      hasBlocker
+        ? "security-checklist.md contains unresolved [!] blocking finding(s)"
+        : hasUnchecked
+          ? "security-checklist.md contains unchecked [ ] checklist item(s)"
+          : "No [!] blocking or unchecked [ ] security items present",
     );
   }
 

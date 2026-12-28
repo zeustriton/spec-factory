@@ -2,6 +2,7 @@
 
 **Change / Feature**: `<id>`
 **From Role**: `builder` (or current role)
+**Builder Session**: `<builder-session-id>`
 **To Role**: `verifier-qa` (fresh session required)
 **Branch / Worktree**: `<branch or worktree path>`
 **Status**: `Ready for QA` | `Blocked` | `Done`

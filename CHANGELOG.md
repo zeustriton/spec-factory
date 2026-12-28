@@ -2,6 +2,17 @@
 
 All notable changes to `spec-factory` are documented here.
 
+## [0.6.1] - 2026-12-28
+### Fixed
+- **CI green:** tracked `.spec-factory/templates/handoff.md` and expanded CI matrix to Node `20` & `22` (plus `npm audit --omit=dev`).
+- **README badges & install docs:** fixed unescaped `>` in `alt="Node >=20"` (now `Node 20+`) and replaced premature `npx spec-factory` instructions with local/GitHub install steps.
+- **`check-gate` integrity:** anchored `PASS` / `APPROVED` verdict regexes to end-of-line (rejecting unfilled `PASS | FAIL` / `APPROVED | BLOCKED` templates), added unchecked `- [ ]` detection in `security-checklist.md`, added `**Builder Session**:` comparison for true `Author != Reviewer` enforcement, and expanded placeholder checks.
+- **Managed-block hashing:** `writer.ts` and `validate.ts` now hash only the `<!-- spec-factory:start/end -->` block inside `AGENTS.md` / `CLAUDE.md` so user-authored rules outside the markers no longer trigger drift.
+- **`sync --with-hooks`:** persisted optional `withHooks: true` in `manifest.json` so `sync` preserves security hook files.
+- **`delegate` flag passthrough:** enabled `enablePositionalOptions()` + `passThroughOptions()` so `spec-factory delegate specify --version` forwards `--version` directly.
+- **`managed-block.ts`:** used replacer callback `() => block` to avoid `$` replacement hazards.
+- **`.semgrepignore`:** added `.NET` (`bin/`, `obj/`) and Python (`__pycache__/`, `.venv/`) ignore entries.
+
 ## [0.6.0] - 2026-12-28
 ### Added
 - **Automatic `.NET / C#` stack detection** (`detectDotnetProject()` in `src/adapters/render.ts`) across all 5 adapters (`claude`, `opencode`, `codex`, `cursor`, `orca`). Repos with `*.sln`, `*.slnx`, or `*.csproj` receive a concise 4-line inline `codebase-memory-mcp` caveat block in `AGENTS.md` / `CLAUDE.md` / `spec-factory.mdc`; non-.NET repos receive **zero extra tokens**.
