@@ -14,6 +14,11 @@ export interface ExternalToolSpec {
   command: string;
   versionArgs: string[];
   installArgs?: string[];
+  installArgsByPlatform?: {
+    macos?: string[];
+    linux?: string[];
+    windows?: string[];
+  };
   installCommand: string;
   installHints?: PlatformInstallHints;
   purpose: string;
@@ -105,6 +110,10 @@ export const SECURITY_SCANNERS: readonly ExternalToolSpec[] = [
     displayName: "Gitleaks",
     command: "gitleaks",
     versionArgs: ["version"],
+    installArgsByPlatform: {
+      macos: ["brew", "install", "gitleaks"],
+      windows: ["winget", "install", "--id", "Gitleaks.Gitleaks", "--exact", "--accept-source-agreements"],
+    },
     installCommand: "brew install gitleaks",
     installHints: {
       macos: "brew install gitleaks",
@@ -150,6 +159,10 @@ export const SECURITY_SCANNERS: readonly ExternalToolSpec[] = [
     displayName: "OSV-Scanner",
     command: "osv-scanner",
     versionArgs: ["--version"],
+    installArgsByPlatform: {
+      macos: ["brew", "install", "osv-scanner"],
+      windows: ["winget", "install", "--id", "Google.OSVScanner", "--exact", "--accept-source-agreements"],
+    },
     installCommand: "brew install osv-scanner",
     installHints: {
       macos: "brew install osv-scanner",
@@ -165,6 +178,10 @@ export const SECURITY_SCANNERS: readonly ExternalToolSpec[] = [
     displayName: "Trivy",
     command: "trivy",
     versionArgs: ["--version"],
+    installArgsByPlatform: {
+      macos: ["brew", "install", "trivy"],
+      windows: ["winget", "install", "--id", "AquaSecurity.Trivy", "--exact", "--accept-source-agreements"],
+    },
     installCommand: "brew install trivy",
     installHints: {
       macos: "brew install trivy",
@@ -199,6 +216,15 @@ export function getInstallHintForPlatform(
   if (platform === "win32") return spec.installHints?.windows ?? spec.installCommand;
   if (platform === "darwin") return spec.installHints?.macos ?? spec.installCommand;
   return spec.installHints?.linux ?? spec.installCommand;
+}
+
+export function getInstallArgsForPlatform(
+  spec: ExternalToolSpec,
+  platform: NodeJS.Platform = process.platform,
+): string[] | undefined {
+  if (platform === "win32") return spec.installArgsByPlatform?.windows ?? spec.installArgs;
+  if (platform === "darwin") return spec.installArgsByPlatform?.macos ?? spec.installArgs;
+  return spec.installArgsByPlatform?.linux ?? spec.installArgs;
 }
 
 export function findEngineById(id: string): ExternalToolSpec | undefined {

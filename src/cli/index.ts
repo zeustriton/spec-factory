@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { runArchive } from "./commands/archive.js";
-import { runBootstrap } from "./commands/bootstrap.js";
+import { runBootstrapInteractive } from "./commands/bootstrap.js";
 import { runCheckGate } from "./commands/check-gate.js";
 import { runDelegate } from "./commands/delegate.js";
 import { runDoctor } from "./commands/doctor.js";
@@ -107,11 +107,18 @@ program
 
 program
   .command("bootstrap")
-  .description("Check required upstream SDD engines (specify, openspec, bmad-method) and guide or run installation")
-  .option("--apply", "Execute official install commands for missing engines", false)
+  .description("Check optional SDD engines/scanners and interactively offer to install missing ones ([y/N] in TTY)")
+  .option("--all", "Also check/offer optional security scanners (gitleaks, osv-scanner, trivy, etc.)", false)
+  .option("--apply", "Execute official install commands for all missing tools without prompting", false)
+  .option("--no-prompt", "Disable interactive [y/N] confirmation prompts", false)
   .option("--json", "Output JSON result", false)
-  .action((opts: { apply: boolean; json: boolean }) => {
-    const code = runBootstrap(opts);
+  .action(async (opts: { all: boolean; apply: boolean; prompt: boolean; json: boolean }) => {
+    const code = await runBootstrapInteractive({
+      all: opts.all,
+      apply: opts.apply,
+      noPrompt: !opts.prompt,
+      json: opts.json,
+    });
     process.exitCode = code;
   });
 

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { runBootstrapInteractive, isAffirmativeAnswer } from "../../src/cli/commands/bootstrap.js";
 import { runDotnetVulnCheck } from "../../src/cli/commands/check-gate.js";
 import {
   detectDefaultVerifyCommand,
@@ -18,6 +19,8 @@ import {
   tokenizeSafeCommand,
 } from "../../src/cli/commands/v2.js";
 import { inspectDotnetProjects } from "../../src/core/dotnet.js";
+import { getInstallArgsForPlatform, SECURITY_SCANNERS } from "../../src/core/engines.js";
+import * as platform from "../../src/core/platform.js";
 
 const tempDirs: string[] = [];
 
@@ -317,5 +320,49 @@ describe("v2 minimal adoption pilot (hardened after OpenCode/DeepSeek dogfooding
     expect(verifyRes.ok).toBe(true);
     expect(readSavedVerifyCommand(legacyDir)).toBe('node -e "process.exit(0)"');
     expect(existsSync(path.join(legacyDir, ".git", "spec-factory-config.json"))).toBe(true);
+  });
+
+  it("prompts interactively with [y/N] in bootstrap and never installs on decline or --no-prompt", async () => {
+    expect(isAffirmativeAnswer("y")).toBe(true);
+    expect(isAffirmativeAnswer("sí")).toBe(true);
+    expect(isAffirmativeAnswer("n")).toBe(false);
+    expect(isAffirmativeAnswer("")).toBe(false);
+
+    const osvSpec = SECURITY_SCANNERS.find((s) => s.id === "osv-scanner")!;
+    expect(getInstallArgsForPlatform(osvSpec, "win32")).toContain("Google.OSVScanner");
+
+    const spawnSpy = vi.spyOn(platform, "spawnCrossPlatform").mockReturnValue({
+      status: 0,
+      stdout: "",
+      stderr: "",
+      pid: 1,
+      output: [],
+      signal: null,
+    });
+    const probeMissing = (cmd: string) => ({ available: cmd === "specify", detail: cmd === "specify" ? "ok" : "missing" });
+
+    // Declining all prompts skips without spawning installs
+    const confirmNo = vi.fn(async () => false);
+    const codeDecline = await runBootstrapInteractive({ probeFn: probeMissing, confirmFn: confirmNo });
+    expect(codeDecline).toBe(2);
+    expect(confirmNo).toHaveBeenCalledTimes(2);
+    expect(spawnSpy).not.toHaveBeenCalled();
+
+    // --no-prompt never calls confirmFn or installs
+    const confirmSkip = vi.fn(async () => true);
+    const codeNoPrompt = await runBootstrapInteractive({
+      probeFn: probeMissing,
+      confirmFn: confirmSkip,
+      noPrompt: true,
+    });
+    expect(codeNoPrompt).toBe(2);
+    expect(confirmSkip).not.toHaveBeenCalled();
+    expect(spawnSpy).not.toHaveBeenCalled();
+
+    // Accepting installs missing engines with shell: false via spawnCrossPlatform
+    const confirmYes = vi.fn(async () => true);
+    const codeYes = await runBootstrapInteractive({ probeFn: probeMissing, confirmFn: confirmYes });
+    expect(codeYes).toBe(0);
+    expect(spawnSpy).toHaveBeenCalledTimes(2);
   });
 });
