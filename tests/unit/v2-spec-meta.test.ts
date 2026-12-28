@@ -65,6 +65,33 @@ describe("v2 parseSpecMeta criteria extraction", () => {
     expect(res.criteria).toEqual(["- First", "- Second"]);
   });
 
+  it("accepts -, *, and + bullets and ignores horizontal rules and empty bullets", () => {
+    const dir = makeSpecDir(
+      [
+        "---",
+        "id: sample",
+        "tier: standard",
+        "---",
+        "## Verifiable Criteria",
+        "- Dash criterion",
+        "* Star criterion",
+        "+ Plus criterion",
+        "---",
+        "- ",
+        "- Last criterion",
+        "## Risks",
+        "* Must not leak",
+      ].join("\n"),
+    );
+    const res = evaluateV2Verify({ slug: "sample", targetDir: dir, audit: false, changedFiles: [] });
+    expect(res.criteria).toEqual([
+      "- Dash criterion",
+      "* Star criterion",
+      "+ Plus criterion",
+      "- Last criterion",
+    ]);
+  });
+
   it("returns an empty list when the section is absent", () => {
     const dir = makeSpecDir("---\nid: sample\ntier: standard\n---\n# sample\n## Problem\n- Missing criteria\n");
     const res = evaluateV2Verify({ slug: "sample", targetDir: dir, audit: false, changedFiles: [] });

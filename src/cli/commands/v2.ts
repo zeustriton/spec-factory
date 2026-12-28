@@ -104,6 +104,40 @@ function resolveGitPath(projectRoot: string, subPath: string): string | null {
   return path.isAbsolute(relOrAbs) ? path.resolve(relOrAbs) : path.resolve(projectRoot, relOrAbs);
 }
 
+function resolveGitDirFile(projectRoot: string, fileName: string): string | null {
+  const res = spawnCrossPlatform("git", ["rev-parse", "--git-dir"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+    timeout: 5_000,
+  });
+  if (res.error || res.status !== 0) return null;
+  const rawDir = (res.stdout || "").trim();
+  if (!rawDir) return null;
+  const gitDir = path.isAbsolute(rawDir) ? path.resolve(rawDir) : path.resolve(projectRoot, rawDir);
+  return path.join(gitDir, fileName);
+}
+
+export function detectDefaultVerifyCommand(
+  projectRoot: string,
+): { label: string; bin: string; args: string[] } | null {
+  const pkgPath = path.join(projectRoot, "package.json");
+  if (existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { scripts?: { test?: unknown } };
+      const testScript = typeof pkg.scripts?.test === "string" ? pkg.scripts.test.trim() : "";
+      if (testScript && !/no test specified/i.test(testScript)) {
+        return { label: "npm test", bin: "npm", args: ["test"] };
+      }
+    } catch {
+      // Ignore unreadable/malformed package.json
+    }
+  }
+  if (detectDotnetProject(projectRoot)) {
+    return { label: "dotnet test", bin: "dotnet", args: ["test"] };
+  }
+  return null;
+}
+
 export function isGitTracked(projectRoot: string, relativePath: string): boolean {
   const res = spawnCrossPlatform("git", ["ls-files", "--error-unmatch", relativePath], {
     cwd: projectRoot,
@@ -153,9 +187,14 @@ export function runV2Init(options: V2InitOptions = {}): number {
   const blockDiffers = existingBlock !== null && existingBlock.replace(/\r\n/g, "\n") !== targetBlock;
 
   if (options.local && guideTracked && !options.force) {
-    const msg = `${guideRel} is already tracked by git; .git/info/exclude only hides untracked files. Refusing to modify it without --force (or pick another --tool such as claude/cursor).`;
+    const candidates: V2Tool[] = (["cursor", "claude", "agents"] as const).filter((t) => t !== tool);
+    const untrackedAlt = candidates.find((t) => !isGitTracked(root, guidePathForTool(t)));
+    const hint = untrackedAlt
+      ? `Try: spec-factory v2 init --local --tool ${untrackedAlt}  (or pass --force to update ${guideRel})`
+      : `Pass --force to update ${guideRel} in place.`;
+    const msg = `${guideRel} is already tracked by git; .git/info/exclude only hides untracked files. ${hint}`;
     if (options.json) {
-      process.stdout.write(`${JSON.stringify({ command: "v2 init", ok: false, error: msg, tracked: true }, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify({ command: "v2 init", ok: false, error: msg, tracked: true, ...(untrackedAlt ? { suggestedTool: untrackedAlt } : {}) }, null, 2)}\n`);
     } else {
       process.stderr.write(`Error: ${msg}\n`);
     }
@@ -397,7 +436,7 @@ function parseSpecMeta(content: string): { tier: "trivial" | "standard"; criteri
     if (inCriteria && /^##\s+/.test(trimmed)) {
       break;
     }
-    if (inCriteria && trimmed.startsWith("-")) {
+    if (inCriteria && /^[-*+]\s+\S/.test(trimmed)) {
       criteria.push(trimmed);
     }
   }
@@ -412,7 +451,7 @@ interface StoredSpecStatus {
 }
 
 function readStatusStore(projectRoot: string): Record<string, StoredSpecStatus> {
-  const storePath = resolveGitPath(projectRoot, "spec-factory-status.json");
+  const storePath = resolveGitDirFile(projectRoot, "spec-factory-status.json");
   if (!storePath || !existsSync(storePath)) return {};
   try {
     const parsed = JSON.parse(readFileSync(storePath, "utf8")) as unknown;
@@ -425,7 +464,7 @@ function readStatusStore(projectRoot: string): Record<string, StoredSpecStatus> 
 }
 
 function writeSpecStatus(projectRoot: string, slug: string, entry: StoredSpecStatus): void {
-  const storePath = resolveGitPath(projectRoot, "spec-factory-status.json");
+  const storePath = resolveGitDirFile(projectRoot, "spec-factory-status.json");
   if (!storePath) return;
   try {
     const store = readStatusStore(projectRoot);
@@ -433,7 +472,7 @@ function writeSpecStatus(projectRoot: string, slug: string, entry: StoredSpecSta
     mkdirSync(path.dirname(storePath), { recursive: true });
     writeFileSync(storePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
   } catch {
-    // Non-fatal: status cache lives inside .git/
+    // Non-fatal: per-worktree status cache lives inside git-dir
   }
 }
 
@@ -467,8 +506,10 @@ function runNativeNpmAudit(projectRoot: string): GateCheckResult {
 export interface V2VerifyOptions {
   slug?: string;
   cmd?: string;
+  autoCmd?: boolean;
   scope?: string;
   base?: string;
+  allowUnverified?: boolean;
   strict?: boolean;
   audit?: boolean;
   prSummary?: boolean;
@@ -485,6 +526,7 @@ export interface V2VerifyResult {
   baseUsed?: string;
   tier: "trivial" | "standard";
   evidenceStatus: EvidenceStatus;
+  cmdExecuted: string | null;
   cmdExitCode: number | null;
   changedFiles: string[];
   logicFiles: string[];
@@ -548,11 +590,19 @@ export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult 
 
   let cmdPassed = false;
   let cmdExitCode: number | null = null;
+  let cmdExecuted: string | null = null;
+  const shouldAutoCmd =
+    !options.cmd &&
+    logicFiles.length > 0 &&
+    (options.autoCmd === true || (options.autoCmd !== false && options.changedFiles === undefined));
+  const defaultCmd = shouldAutoCmd ? detectDefaultVerifyCommand(root) : null;
+
   if (options.cmd) {
     const parsed = tokenizeSafeCommand(options.cmd);
     if (!parsed) {
       throw new Error(`Unsafe or invalid --cmd '${options.cmd}' (shell metacharacters or unclosed quotes are not allowed).`);
     }
+    cmdExecuted = options.cmd;
     const proc = spawnCrossPlatform(parsed.bin, parsed.args, { cwd: root, encoding: "utf8", timeout: 120_000 });
     cmdExitCode = proc.status;
     cmdPassed = !proc.error && proc.status === 0;
@@ -561,8 +611,19 @@ export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult 
         ? { name: "verify-cmd", passed: true, detail: `Passed (exit 0): ${options.cmd}` }
         : { name: "verify-cmd", passed: false, detail: `Failed (exit ${proc.status ?? "err"}): ${options.cmd}` },
     );
+  } else if (defaultCmd) {
+    cmdExecuted = defaultCmd.label;
+    const proc = spawnCrossPlatform(defaultCmd.bin, defaultCmd.args, { cwd: root, encoding: "utf8", timeout: 120_000 });
+    cmdExitCode = proc.status;
+    cmdPassed = !proc.error && proc.status === 0;
+    checks.push(
+      cmdPassed
+        ? { name: "verify-cmd", passed: true, detail: `Auto-detected & passed (exit 0): ${defaultCmd.label}` }
+        : { name: "verify-cmd", passed: false, detail: `Auto-detected & failed (exit ${proc.status ?? "err"}): ${defaultCmd.label}` },
+    );
   }
 
+  const requireVerified = options.allowUnverified !== true;
   let evidenceStatus: EvidenceStatus = "not-needed";
   if (logicFiles.length > 0) {
     if (cmdPassed) {
@@ -570,28 +631,28 @@ export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult 
       checks.push({
         name: "logic-evidence",
         passed: true,
-        detail: `VERIFIED: ${logicFiles.length} logic file(s) backed by passing --cmd (exit 0) and ${testFiles.length} test file(s)`,
+        detail: `VERIFIED: ${logicFiles.length} logic file(s) backed by passing '${cmdExecuted}' (exit 0) and ${testFiles.length} test file(s)`,
       });
-    } else if (testFiles.length > 0 && !options.strict) {
+    } else if (testFiles.length > 0 && !requireVerified) {
       evidenceStatus = "unverified";
       checks.push({
         name: "logic-evidence",
         passed: true,
-        detail: `UNVERIFIED: ${logicFiles.length} logic file(s) + ${testFiles.length} test file(s) in diff, but no --cmd was executed (pass --cmd or --strict)`,
+        detail: `UNVERIFIED (--allow-unverified): ${logicFiles.length} logic file(s) + ${testFiles.length} test file(s) in diff, no passing test command executed`,
       });
-    } else if (testFiles.length > 0 && options.strict) {
+    } else if (testFiles.length > 0 && requireVerified) {
       evidenceStatus = "unverified";
       checks.push({
         name: "logic-evidence",
         passed: false,
-        detail: `UNVERIFIED (--strict): ${testFiles.length} test file(s) changed, but no passing --cmd was executed`,
+        detail: `UNVERIFIED: ${testFiles.length} test file(s) changed, but no passing test command executed (pass --cmd, configure package.json scripts.test, or use --allow-unverified)`,
       });
     } else {
       evidenceStatus = "missing";
       checks.push({
         name: "logic-evidence",
         passed: false,
-        detail: `${logicFiles.length} logic file(s) changed with 0 test files touched and no passing --cmd (${logicFiles.slice(0, 5).join(", ")})`,
+        detail: `${logicFiles.length} logic file(s) changed with 0 test files touched and no passing test command (${logicFiles.slice(0, 5).join(", ")})`,
       });
     }
   } else {
@@ -628,6 +689,7 @@ export function evaluateV2Verify(options: V2VerifyOptions = {}): V2VerifyResult 
     ...(baseUsed ? { baseUsed } : {}),
     tier,
     evidenceStatus,
+    cmdExecuted,
     cmdExitCode,
     changedFiles,
     logicFiles,

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  detectDefaultVerifyCommand,
   evaluateV2Verify,
   getChangedFilesForVerify,
   isLogicSourceFile,
@@ -67,8 +68,14 @@ describe("v2 minimal adoption pilot (hardened after OpenCode/DeepSeek dogfooding
     spawnSync("git", ["add", "AGENTS.md"], { cwd: dir, encoding: "utf8" });
     spawnSync("git", ["commit", "-m", "track AGENTS.md"], { cwd: dir, encoding: "utf8" });
 
-    // Refused without --force (exit 2)
+    // Refused without --force (exit 2) and suggests an untracked alternative tool
+    const errOut: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      errOut.push(String(chunk));
+      return true;
+    });
     expect(runV2Init({ tool: "agents", local: true, targetDir: dir })).toBe(2);
+    expect(errOut.join("")).toContain("spec-factory v2 init --local --tool cursor");
     expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toContain("Spec Factory v1");
 
     // Refused even without --local when block differs and !force
@@ -153,7 +160,7 @@ describe("v2 minimal adoption pilot (hardened after OpenCode/DeepSeek dogfooding
     expect(badBase.checks.find((c) => c.name === "diff-base")?.passed).toBe(false);
   });
 
-  it("distinguishes unverified test-file diffs from --cmd-verified evidence and supports --strict", () => {
+  it("fails closed on UNVERIFIED by default, allows opt-out with --allow-unverified, and detects default test commands", () => {
     const dir = makeTempDir();
     expect(runV2New({ slug: "billing-fix", targetDir: dir })).toBe(0);
     writeFileSync(
@@ -161,41 +168,57 @@ describe("v2 minimal adoption pilot (hardened after OpenCode/DeepSeek dogfooding
       "---\nid: billing-fix\ntier: standard\n---\n# billing-fix\n## Verifiable Criteria (Edge Cases)\n- Rejects negative totals\n",
     );
 
-    // Test file touched WITHOUT --cmd -> UNVERIFIED (passes non-strict with explicit label)
-    const unverified = evaluateV2Verify({
+    // Default (strict-by-default): test file touched WITHOUT running command -> FAIL
+    const strictDefault = evaluateV2Verify({
       slug: "billing-fix",
       targetDir: dir,
       audit: false,
+      changedFiles: ["src/billing.ts", "tests/billing.test.ts"],
+    });
+    expect(strictDefault.ok).toBe(false);
+    expect(strictDefault.evidenceStatus).toBe("unverified");
+
+    // Explicit opt-out (--allow-unverified) -> exit 0 labeled UNVERIFIED
+    const optOut = evaluateV2Verify({
+      slug: "billing-fix",
+      targetDir: dir,
+      audit: false,
+      allowUnverified: true,
       prSummary: true,
       changedFiles: ["src/billing.ts", "tests/billing.test.ts"],
     });
-    expect(unverified.ok).toBe(true);
-    expect(unverified.evidenceStatus).toBe("unverified");
-    expect(unverified.prSummary).toContain("PASSED (UNVERIFIED)");
-    expect(unverified.prSummary).toContain("Rejects negative totals");
+    expect(optOut.ok).toBe(true);
+    expect(optOut.evidenceStatus).toBe("unverified");
+    expect(optOut.prSummary).toContain("PASSED (UNVERIFIED)");
+    expect(optOut.prSummary).toContain("Rejects negative totals");
 
-    // With --strict -> FAIL unless --cmd passes
-    const strictFail = evaluateV2Verify({
-      slug: "billing-fix",
-      targetDir: dir,
-      audit: false,
-      strict: true,
-      changedFiles: ["src/billing.ts", "tests/billing.test.ts"],
-    });
-    expect(strictFail.ok).toBe(false);
-    expect(strictFail.evidenceStatus).toBe("unverified");
+    // Auto-detect default test command for package.json (ignoring npm stub) and .NET
+    writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ scripts: { test: 'echo "Error: no test specified" && exit 1' } }),
+    );
+    expect(detectDefaultVerifyCommand(dir)).toBeNull();
+    writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ scripts: { test: "vitest run" } }),
+    );
+    expect(detectDefaultVerifyCommand(dir)?.label).toBe("npm test");
+
+    const netDir = makeTempDir();
+    writeFileSync(path.join(netDir, "App.sln"), "");
+    expect(detectDefaultVerifyCommand(netDir)?.label).toBe("dotnet test");
 
     // Passing --cmd -> VERIFIED + cmdExitCode 0
     const verified = evaluateV2Verify({
       targetDir: dir,
       audit: false,
-      strict: true,
       changedFiles: ["src/billing.ts"],
       cmd: 'node -e "process.exit(0)"',
     });
     expect(verified.ok).toBe(true);
     expect(verified.evidenceStatus).toBe("verified");
     expect(verified.cmdExitCode).toBe(0);
+    expect(verified.cmdExecuted).toBe('node -e "process.exit(0)"');
   });
 
   it("records verify status inside .git/ and lists open specs via v2 list", () => {

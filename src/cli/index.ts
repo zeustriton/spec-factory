@@ -286,12 +286,14 @@ v2Cmd
 
 v2Cmd
   .command("verify")
-  .description("Verify real git diff, executable test evidence, and native stack scans")
+  .description("Verify real git diff, auto-detected/explicit test execution, and native stack scans")
   .argument("[slug]", "Optional .specs/<slug>.md name")
   .option("--cmd <cmd>", "Verification command executed with shell: false (supports quoted args)")
+  .option("--no-auto-cmd", "Disable auto-detection of 'npm test' / 'dotnet test'")
   .option("--scope <scope>", "Diff scope: working (default), staged, or branch")
   .option("--base <ref>", "Base git ref when using --scope branch (no silent HEAD~1 fallback)")
-  .option("--strict", "Require a passing --cmd when logic files change (fail on unverified test-only diff)", false)
+  .option("--allow-unverified", "Allow exit 0 when test files changed without running a command", false)
+  .option("--strict", "Deprecated alias (strict verification is now enabled by default)", false)
   .option("--no-audit", "Skip native dependency scans (npm audit / dotnet-vuln)")
   .option("--pr-summary", "Output Markdown PR summary", false)
   .option("--json", "Output JSON result", false)
@@ -300,8 +302,10 @@ v2Cmd
       slug: string | undefined,
       opts: {
         cmd?: string;
+        autoCmd: boolean;
         scope?: string;
         base?: string;
+        allowUnverified: boolean;
         strict: boolean;
         audit: boolean;
         prSummary: boolean;
@@ -312,8 +316,10 @@ v2Cmd
         process.exitCode = runV2Verify({
           ...(slug !== undefined ? { slug } : {}),
           ...(opts.cmd !== undefined ? { cmd: opts.cmd } : {}),
+          autoCmd: opts.autoCmd,
           ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
           ...(opts.base !== undefined ? { base: opts.base } : {}),
+          allowUnverified: opts.allowUnverified && !opts.strict,
           strict: opts.strict,
           audit: opts.audit,
           prSummary: opts.prSummary,
