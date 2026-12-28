@@ -1,6 +1,14 @@
+<p align="center">
+  <img src="../../assets/banner.svg" alt="Spec Factory — Software Factory de IA híbrida y security-first" width="100%"/>
+</p>
+
 # Spec Factory (Guía en Español)
 
 **Software Factory de IA híbrida (greenfield + brownfield), *security-first* y ligera.**
+
+<p align="center">
+  <img src="../../assets/factory-flow.svg" alt="Flujo híbrido de 5 roles de Spec Factory" width="100%"/>
+</p>
 
 `spec-factory` reúne lo mejor de **BMAD-METHOD**, **GitHub Spec Kit**, **OpenSpec**, **agency-agents**, **Gas Town** y **OWASP** en una única fuente de verdad en Markdown/YAML (`core/`), y genera adaptadores consistentes para **Claude Code**, **OpenCode**, **Codex**, **Orca** y **Cursor**.
 
