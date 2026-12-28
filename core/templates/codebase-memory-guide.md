@@ -15,6 +15,7 @@ When working on .NET / C# repositories, **do not rely solely on `codebase-memory
 3. **Memory growth & Windows process quirks:** long-running `stdio` sessions can accumulate high RAM (OOM risk), and Windows/.NET environments can hit path quirks or leave orphaned `codebase-memory-mcp.exe` processes behind.
 
 ## Recommended `.NET / C#` Fallback
-- Pair `codebase-memory-mcp` with **`dotnet build` / compiler diagnostics** (or a Roslyn-native MCP server / C# LSP) before making non-trivial refactors or verifying type/API usage.
+- Pair `codebase-memory-mcp` with **`dotnet build` / compiler diagnostics** (or a Roslyn-native MCP server / **`csharp-ls`** LSP) before making non-trivial refactors or verifying type/API usage.
+- Scan NuGet dependencies natively with **`dotnet list package --vulnerable --include-transitive`** (also run automatically by `spec-factory check-gate` in `.NET` repos when `dotnet` is on `PATH`).
 - On very large C# files, use bounded targeted searches (e.g., `rg -n` scoped to the file/folder) instead of letting `search_code` time out.
-- Restart idle MCP sessions periodically if memory usage climbs, and verify no orphaned `codebase-memory-mcp.exe` processes remain on Windows.
+- Restart idle MCP sessions periodically if memory usage climbs, and check `spec-factory doctor --profile core` on Windows for orphaned `codebase-memory-mcp.exe` PIDs (`Stop-Process -Name codebase-memory-mcp`).

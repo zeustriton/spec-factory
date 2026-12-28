@@ -2,6 +2,19 @@
 
 All notable changes to `spec-factory` are documented here.
 
+## [1.2.0] - 2026-12-28
+### Added
+- **Core-first dependency profiles (`doctor --profile core | security | full`):**
+  - `core`: checks only required runtime (`node`, `git`), local workspace engine artifacts, and `.NET / C#` diagnostics when detected — zero noisy warnings for optional tools.
+  - `security`: `core` plus security scanners (`gitleaks`, `semgrep`, `pre-commit`, `osv-scanner`, `trivy`).
+  - `full`: default profile keeping full backwards compatibility across all groups.
+  - Always prints a concise `Core runtime` summary confirming `0 external tools required` when `node` and `git` are ready.
+- **Native `.NET / C#` & Windows diagnostics (`src/core/dotnet.ts`):**
+  - Added `parseDotnetVulnerabilitiesJson`, `parseTasklistPids`, `checkWindowsOrphanMcpProcesses` (strictly read-only `tasklist`, `shell: false`, never auto-kills processes per `LLM06`), and `runDotnetVulnScan`.
+  - `doctor` detects `dotnet`, optional `csharp-ls` (Roslyn LSP companion), and read-only Windows `cbm-orphans` PIDs with manual cleanup guidance (`Stop-Process -Name codebase-memory-mcp`).
+  - `check-gate` runs native **`dotnet-vuln`** (`dotnet list package --vulnerable --include-transitive --format json`) automatically on `.NET` projects when audit is enabled, failing closed on Critical/High vulnerabilities, non-zero exit codes, or empty/invalid JSON (with sanitized truncated `stderr`).
+- **Updated `.NET` guide:** documented `csharp-ls`, `dotnet list package --vulnerable --include-transitive`, and `spec-factory doctor --profile core` in `core/templates/codebase-memory-guide.md` (synced to `.spec-factory/templates/`).
+
 ## [1.1.0] - 2026-12-28
 ### Added
 - **Zero-friction risk tiers (`--tier trivial | standard | critical`):**

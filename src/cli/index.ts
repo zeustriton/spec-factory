@@ -92,10 +92,16 @@ program
 program
   .command("doctor")
   .description("Inspect local environment and installed AI/security tools")
+  .option("--profile <profile>", "Check profile: core (node+git), security (+scanners), or full (default)", "full")
   .option("--json", "Output JSON result", false)
-  .action((opts: { json: boolean }) => {
-    const code = runDoctor({ json: opts.json });
-    process.exitCode = code;
+  .action((opts: { profile: string; json: boolean }) => {
+    try {
+      const code = runDoctor({ profile: opts.profile, json: opts.json });
+      process.exitCode = code;
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
   });
 
 program
