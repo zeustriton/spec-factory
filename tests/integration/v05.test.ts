@@ -38,7 +38,26 @@ describe("v0.5 security hooks, expanded registry, and token optimization", () =>
     const guide = renderManagedGuide(core, "hybrid");
     expect(guide.split("\n").length).toBeLessThanOrEqual(20);
     expect(guide).toContain("codebase-memory-mcp");
+    expect(guide).toContain("codebase-memory-guide.md");
     expect(guide).toContain("check-gate");
+  });
+
+  it("scaffolds on-demand codebase-memory-guide.md with the 3 .NET/C# caveats", () => {
+    const dir = makeTempDir();
+    const code = runInit({
+      tools: "claude",
+      mode: "hybrid",
+      targetDir: dir,
+      toolVersion: "0.1.0",
+    });
+    expect(code).toBe(0);
+    const guidePath = path.join(dir, ".spec-factory", "templates", "codebase-memory-guide.md");
+    expect(existsSync(guidePath)).toBe(true);
+    const content = readFileSync(guidePath, "utf8");
+    expect(content).toContain("Roslyn");
+    expect(content).toContain("search_code");
+    expect(content).toContain("Memory growth");
+    expect(content).toContain("dotnet build");
   });
 
   it("scaffolds pre-commit hooks without blindly ignoring tests/ in .gitleaks.toml", () => {

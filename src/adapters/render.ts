@@ -78,7 +78,7 @@ export function renderManagedGuide(core: LoadedCore, mode: FactoryMode): string 
     "- **Author != Reviewer:** `sf-builder` hands off via `handoff.md` to a **fresh `sf-verifier-qa` session**.",
     "- **Evidence gate:** run `spec-factory check-gate <dir>` (enforces contracts, no placeholders, QA `PASS`, `APPROVED`, `npm audit`).",
     "- **Security-First:** OWASP Top 10:2025 + LLM v2.0 + ASVS v5.0; scan changed files with `gitleaks` / `semgrep`.",
-    "- **Save tokens:** query `codebase-memory-mcp` before grepping whole repos; read `.spec-factory/templates/` only on demand.",
+    "- **Save tokens:** use `codebase-memory-mcp` before broad greps/full reads; load `.spec-factory/templates/` on demand (`.NET`: read `codebase-memory-guide.md`).",
   ].join("\n");
 }
 
