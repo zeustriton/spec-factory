@@ -1,0 +1,53 @@
+{
+  "name": "spec-factory",
+  "version": "0.1.0",
+  "description": "Hybrid (greenfield + brownfield), security-first, lightweight multi-agent AI software factory CLI for Claude Code, OpenCode, Codex, Orca, and Cursor.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "spec-factory": "./dist/cli/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "core",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "validate": "node dist/cli/index.js validate"
+  },
+  "keywords": [
+    "ai-agents",
+    "spec-driven-development",
+    "software-factory",
+    "owasp",
+    "claude-code",
+    "opencode",
+    "codex",
+    "cursor",
+    "orca"
+  ],
+  "dependencies": {
+    "commander": "^14.0.0",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

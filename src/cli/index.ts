@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Command } from "commander";
+import { runDoctor } from "./commands/doctor.js";
+import { runInit } from "./commands/init.js";
+import { runSync } from "./commands/sync.js";
+import { runValidate } from "./commands/validate.js";
+
+function readPackageVersion(): string {
+  try {
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const pkgPath = path.resolve(dir, "..", "..", "package.json");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: string };
+    return pkg.version ?? "0.1.0";
+  } catch {
+    return "0.1.0";
+  }
+}
+
+const version = readPackageVersion();
+const program = new Command();
+
+program
+  .name("spec-factory")
+  .description("Hybrid (greenfield + brownfield), security-first multi-agent AI software factory CLI")
+  .version(version);
+
+program
+  .command("init")
+  .description("Initialize spec-factory roles, workflows, templates, and tool adapters")
+  .option("--tools <list>", "Comma-separated tools (claude,opencode,codex,cursor,orca) or 'all'", "all")
+  .option("--mode <mode>", "Workflow mode: hybrid, greenfield, or brownfield", "hybrid")
+  .option("--dry-run", "Preview changes without writing files", false)
+  .option("--force", "Overwrite conflicting files", false)
+  .option("--json", "Output JSON result", false)
+  .action((opts: { tools: string; mode: string; dryRun: boolean; force: boolean; json: boolean }) => {
+    try {
+      const code = runInit({ ...opts, toolVersion: version });
+      process.exitCode = code;
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("sync")
+  .description("Regenerate tool adapters from core/ using SHA-256 fingerprint safety")
+  .option("--dry-run", "Preview changes without writing files", false)
+  .option("--force", "Overwrite locally modified files", false)
+  .option("--json", "Output JSON result", false)
+  .action((opts: { dryRun: boolean; force: boolean; json: boolean }) => {
+    try {
+      const code = runSync({ ...opts, toolVersion: version });
+      process.exitCode = code;
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("validate")
+  .description("Validate core/ role/workflow schemas and check local adapter drift")
+  .option("--core-dir <path>", "Path to core/ directory to validate")
+  .option("--json", "Output JSON result", false)
+  .action((opts: { coreDir?: string; json: boolean }) => {
+    try {
+      const code = runValidate(
+        opts.coreDir
+          ? { coreDir: opts.coreDir, json: opts.json }
+          : { json: opts.json },
+      );
+      process.exitCode = code;
+    } catch (err) {
+      process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("doctor")
+  .description("Inspect local environment and installed AI/security tools")
+  .option("--json", "Output JSON result", false)
+  .action((opts: { json: boolean }) => {
+    const code = runDoctor({ json: opts.json });
+    process.exitCode = code;
+  });
+
+program.parse(process.argv);
